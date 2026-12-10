@@ -1,6 +1,8 @@
 # agy-code-explorer
 
-Interactive **Code Explorer** plugin for the **Google Antigravity Desktop App**—bringing a repository file tree, Shiki diff viewer, TypeScript IntelliSense, `ripgrep` global search, Markdown preview, and multi-line review comment batching directly inside Antigravity's side pane and sidebar.
+Interactive **Code Explorer** plugin for the **Google Antigravity Desktop App**
+
+> file tree, Shiki diff viewer, TypeScript IntelliSense, `ripgrep` global search, Markdown preview, and multi-line review comment batching directly inside Antigravity's side pane and sidebar.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/entomb/agy-code-explorer/ci.yml?branch=main)](https://github.com/entomb/agy-code-explorer/actions)
@@ -8,7 +10,7 @@ Interactive **Code Explorer** plugin for the **Google Antigravity Desktop App**�
 
 ## Quick Install
 
-Code Explorer is a **Desktop App** plugin (it renders an interactive MCP App UI in Antigravity's side pane and sidebar). Both the Desktop App and `agy` CLI load plugins from the same local directory (`~/.gemini/config/plugins/` on macOS/Linux, `%USERPROFILE%\.gemini\config\plugins\` on Windows).
+Code Explorer is a **Desktop App** plugin. Both the Desktop App and `agy` CLI load plugins from the same local directory (`~/.gemini/config/plugins/`).
 
 **With Antigravity CLI:**
 
@@ -28,7 +30,7 @@ git clone https://github.com/entomb/agy-code-explorer ~/.gemini/config/plugins/a
 git clone https://github.com/entomb/agy-code-explorer "$env:USERPROFILE\.gemini\config\plugins\agy-code-explorer"
 ```
 
-> **Windows + WSL2 note:** Run the install command in the **same environment** that hosts your Antigravity Desktop App. If your Desktop App runs natively on Windows, run it in **PowerShell** (running inside WSL writes to Linux `~/.gemini/config/plugins/`, not Windows). If your Desktop App runs against a WSL environment, run it inside **WSL**.
+> **Windows + WSL2 note:** Run the install command in the **same environment** that hosts your Antigravity Desktop App. If your Desktop App runs natively on Windows, run it in **PowerShell** (running inside WSL writes to Linux `~/.gemini/config/plugins/`, not Windows).
 
 Once installed, open **Code Explorer** from Antigravity's right side pane (`+`), the left sidebar, or ask `"Open Code Explorer"` in chat. Requires Node.js `>= 20` and Git.
 
@@ -40,9 +42,6 @@ Once installed, open **Code Explorer** from Antigravity's right side pane (`+`),
       <a href="https://raw.githubusercontent.com/entomb/agy-code-explorer/main/screenshots/peek-references.jpg">
         <img src="https://raw.githubusercontent.com/entomb/agy-code-explorer/main/screenshots/peek-references.jpg" alt="Code Explorer TypeScript Peek References modal with Shiki code preview" width="100%" />
       </a>
-      <br />
-      <strong>TypeScript Peek References</strong><br />
-      <sub>Hover tooltips, Ctrl+Click go-to-definition, and ±8-line Shiki reference previews</sub>
     </td>
   </tr>
   <tr>
