@@ -16,6 +16,10 @@ Interactive **Code Explorer** plugin for Google Antigravity—bringing a reposit
 
 ![Code Explorer unified diff view and changed files sidebar](screenshots/diff-viewer.jpg)
 
+### TypeScript Peek References
+
+![Code Explorer TypeScript Peek References modal with Shiki code preview](screenshots/peek-references.jpg)
+
 ## Why
 
 Reviewing multi-file agent changes or navigating an unfamiliar codebase inside chat is slow without an IDE-grade code surface. **Code Explorer** runs locally as an Antigravity MCP App in the right side pane (`aux_pane`) and full-page left sidebar (`global`). Browsing files, switching diff targets, checking TypeScript types, and searching across files all run locally with zero model token overhead until you submit your review batch.
