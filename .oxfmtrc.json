@@ -1,21 +1,17 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
-  "printWidth": 110,
+  "printWidth": 120,
   "tabWidth": 2,
   "useTabs": false,
-  "semi": true,
-  "singleQuote": true,
-  "trailingComma": "all",
+  "semi": false,
+  "singleQuote": false,
+  "trailingComma": "es5",
   "bracketSpacing": true,
-  "arrowParens": "always",
+  "bracketSameLine": false,
+  "arrowParens": "avoid",
   "endOfLine": "lf",
-  "ignorePatterns": [
-    "**/node_modules/**",
-    "**/dist/**",
-    "**/coverage/**",
-    "**/package-lock.json",
-    "**/*.svg"
-  ],
+  "proseWrap": "preserve",
+  "ignorePatterns": ["**/node_modules/**", "**/dist/**", "**/coverage/**", "**/package-lock.json", "**/*.svg"],
   "overrides": [
     {
       "files": ["*.json"],

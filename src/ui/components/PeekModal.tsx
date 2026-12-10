@@ -1,69 +1,67 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowUpRight, Lock, X } from 'lucide-react';
-import type { PeekLocation } from '../../shared/types.js';
-import { FileIcon } from './FileIcon.js';
-import { TokenLine } from './TokenLine.js';
+import React, { useEffect, useState } from "react"
+import { ArrowUpRight, Lock, X } from "lucide-react"
+import type { PeekLocation } from "../../shared/types.js"
+import { FileIcon } from "./FileIcon.js"
+import { TokenLine } from "./TokenLine.js"
 
 export interface PeekModalState {
-  mode: 'definition' | 'references';
-  symbolName: string;
-  locations: PeekLocation[];
+  mode: "definition" | "references"
+  symbolName: string
+  locations: PeekLocation[]
 }
 
 interface PeekModalProps {
-  peek: PeekModalState | null;
-  onClose: () => void;
-  onNavigate: (loc: PeekLocation) => void;
+  peek: PeekModalState | null
+  onClose: () => void
+  onNavigate: (loc: PeekLocation) => void
 }
 
 export const PeekModal: React.FC<PeekModalProps> = ({ peek, onClose, onNavigate }) => {
-  const [activeIdx, setActiveIdx] = useState(0);
+  const [activeIdx, setActiveIdx] = useState(0)
 
   useEffect(() => {
-    setActiveIdx(0);
-  }, [peek]);
+    setActiveIdx(0)
+  }, [peek])
 
   useEffect(() => {
-    if (!peek) return;
+    if (!peek) return
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      } else if (e.key === 'ArrowDown') {
-        e.preventDefault();
-        setActiveIdx((i) => Math.min(peek.locations.length - 1, i + 1));
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        setActiveIdx((i) => Math.max(0, i - 1));
-      } else if (e.key === 'Enter') {
-        const selected = peek.locations[activeIdx];
+      if (e.key === "Escape") {
+        e.preventDefault()
+        onClose()
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault()
+        setActiveIdx(i => Math.min(peek.locations.length - 1, i + 1))
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault()
+        setActiveIdx(i => Math.max(0, i - 1))
+      } else if (e.key === "Enter") {
+        const selected = peek.locations[activeIdx]
         if (selected && !selected.isExternal) {
-          e.preventDefault();
-          onNavigate(selected);
+          e.preventDefault()
+          onNavigate(selected)
         }
       }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeIdx, onClose, onNavigate, peek]);
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [activeIdx, onClose, onNavigate, peek])
 
-  if (!peek) return null;
+  if (!peek) return null
 
-  const active = peek.locations[activeIdx] ?? peek.locations[0];
-  const fileCount = new Set(peek.locations.map((l) => l.displayPath)).size;
+  const active = peek.locations[activeIdx] ?? peek.locations[0]
+  const fileCount = new Set(peek.locations.map(l => l.displayPath)).size
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="peek-modal" onClick={(e) => e.stopPropagation()}>
+      <div className="peek-modal" onClick={e => e.stopPropagation()}>
         <div className="peek-header">
           <div className="peek-header-left">
-            <span className="peek-mode-badge">
-              {peek.mode === 'definition' ? 'Definition' : 'References'}
-            </span>
+            <span className="peek-mode-badge">{peek.mode === "definition" ? "Definition" : "References"}</span>
             <span className="peek-symbol">{peek.symbolName}</span>
             <span className="peek-count">
-              {peek.locations.length} result{peek.locations.length === 1 ? '' : 's'} · {fileCount} file
-              {fileCount === 1 ? '' : 's'}
+              {peek.locations.length} result{peek.locations.length === 1 ? "" : "s"} · {fileCount} file
+              {fileCount === 1 ? "" : "s"}
             </span>
           </div>
           <button type="button" className="icon-btn-tiny" onClick={onClose} aria-label="Close">
@@ -74,19 +72,19 @@ export const PeekModal: React.FC<PeekModalProps> = ({ peek, onClose, onNavigate 
         <div className="peek-body">
           <div className="peek-list">
             {peek.locations.map((loc, idx) => {
-              const baseName = loc.displayPath.split('/').pop() ?? loc.displayPath;
-              const dirPart = loc.displayPath.includes('/')
-                ? loc.displayPath.slice(0, loc.displayPath.lastIndexOf('/'))
-                : '';
+              const baseName = loc.displayPath.split("/").pop() ?? loc.displayPath
+              const dirPart = loc.displayPath.includes("/")
+                ? loc.displayPath.slice(0, loc.displayPath.lastIndexOf("/"))
+                : ""
 
               return (
                 <button
                   key={`${loc.filePath}:${loc.line}:${loc.col}:${idx}`}
                   type="button"
-                  className={`peek-item ${idx === activeIdx ? 'active' : ''}`}
+                  className={`peek-item ${idx === activeIdx ? "active" : ""}`}
                   onClick={() => setActiveIdx(idx)}
                   onDoubleClick={() => {
-                    if (!loc.isExternal) onNavigate(loc);
+                    if (!loc.isExternal) onNavigate(loc)
                   }}
                 >
                   <div className="peek-item-top">
@@ -101,7 +99,7 @@ export const PeekModal: React.FC<PeekModalProps> = ({ peek, onClose, onNavigate 
                   {dirPart && <div className="peek-item-dir">{dirPart}</div>}
                   <div className="peek-item-code">{loc.lineText}</div>
                 </button>
-              );
+              )
             })}
           </div>
 
@@ -127,11 +125,8 @@ export const PeekModal: React.FC<PeekModalProps> = ({ peek, onClose, onNavigate 
 
                 <div className="peek-code-scroll">
                   <div className="code-table">
-                    {active.previewLines.map((ln) => (
-                      <div
-                        key={ln.lineNumber}
-                        className={`code-row ${ln.isTarget ? 'peek-target-line' : ''}`}
-                      >
+                    {active.previewLines.map(ln => (
+                      <div key={ln.lineNumber} className={`code-row ${ln.isTarget ? "peek-target-line" : ""}`}>
                         <div className="gutter-num">{ln.lineNumber}</div>
                         <div className="code-cell">
                           <TokenLine tokens={ln.tokens} />
@@ -148,5 +143,5 @@ export const PeekModal: React.FC<PeekModalProps> = ({ peek, onClose, onNavigate 
         </div>
       </div>
     </div>
-  );
-};
+  )
+}

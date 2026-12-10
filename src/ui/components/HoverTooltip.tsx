@@ -1,15 +1,15 @@
-import React from 'react';
-import { ArrowUpRight, SearchCode } from 'lucide-react';
-import type { HoverResult } from '../../shared/types.js';
-import { TokenLine } from './TokenLine.js';
+import React from "react"
+import { ArrowUpRight, SearchCode } from "lucide-react"
+import type { HoverResult } from "../../shared/types.js"
+import { TokenLine } from "./TokenLine.js"
 
 interface HoverTooltipProps {
-  hover: HoverResult;
-  anchorRect: { top: number; bottom: number; left: number };
-  onMouseEnter: () => void;
-  onMouseLeave: () => void;
-  onGoToDefinition: () => void;
-  onFindReferences: () => void;
+  hover: HoverResult
+  anchorRect: { top: number; bottom: number; left: number }
+  onMouseEnter: () => void
+  onMouseLeave: () => void
+  onGoToDefinition: () => void
+  onFindReferences: () => void
 }
 
 export const HoverTooltip: React.FC<HoverTooltipProps> = ({
@@ -20,16 +20,16 @@ export const HoverTooltip: React.FC<HoverTooltipProps> = ({
   onGoToDefinition,
   onFindReferences,
 }) => {
-  if (!hover.found) return null;
+  if (!hover.found) return null
 
   // Keep ~18px of vertical clearance so the adjacent line stays unobstructed when moving between list items.
-  const VERTICAL_GAP_PX = 18;
-  const showBelow = anchorRect.top < 190;
-  const maxWidth = 520;
-  const left = Math.max(10, Math.min(anchorRect.left, window.innerWidth - maxWidth - 14));
+  const VERTICAL_GAP_PX = 18
+  const showBelow = anchorRect.top < 190
+  const maxWidth = 520
+  const left = Math.max(10, Math.min(anchorRect.left, window.innerWidth - maxWidth - 14))
   const style: React.CSSProperties = showBelow
     ? { top: anchorRect.bottom + VERTICAL_GAP_PX, left, maxWidth }
-    : { bottom: window.innerHeight - anchorRect.top + VERTICAL_GAP_PX, left, maxWidth };
+    : { bottom: window.innerHeight - anchorRect.top + VERTICAL_GAP_PX, left, maxWidth }
 
   return (
     <div className="ts-hover-card" style={style} onMouseEnter={onMouseEnter} onMouseLeave={onMouseLeave}>
@@ -72,8 +72,8 @@ export const HoverTooltip: React.FC<HoverTooltipProps> = ({
             <span>References</span>
           </button>
         </div>
-        <span className="ts-hover-meta">{hover.tsconfigPath ? hover.tsconfigPath : 'Ctrl+Click'}</span>
+        <span className="ts-hover-meta">{hover.tsconfigPath ? hover.tsconfigPath : "Ctrl+Click"}</span>
       </div>
     </div>
-  );
-};
+  )
+}

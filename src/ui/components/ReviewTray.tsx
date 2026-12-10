@@ -1,30 +1,21 @@
-import React, { useState } from 'react';
-import {
-  Check,
-  ChevronDown,
-  ChevronUp,
-  ClipboardCopy,
-  MessageSquareText,
-  Paperclip,
-  Send,
-  Trash2,
-} from 'lucide-react';
-import type { ReviewComment } from '../../shared/types.js';
+import React, { useState } from "react"
+import { Check, ChevronDown, ChevronUp, ClipboardCopy, MessageSquareText, Paperclip, Send, Trash2 } from "lucide-react"
+import type { ReviewComment } from "../../shared/types.js"
 
 interface ReviewTrayProps {
-  comments: ReviewComment[];
-  generalNote: string;
-  onGeneralNoteChange: (note: string) => void;
-  canSendMessage: boolean;
-  canStageContext: boolean;
-  stagedInChat: boolean;
-  onStageInChat: () => Promise<void>;
-  onClearStagedContext: () => Promise<void>;
-  onSubmitReview: () => Promise<void>;
-  onCopyMarkdown: () => Promise<void>;
-  onJumpToComment: (comment: ReviewComment) => void;
-  onDeleteComment: (id: string) => Promise<void>;
-  onClearAll: () => Promise<void>;
+  comments: ReviewComment[]
+  generalNote: string
+  onGeneralNoteChange: (note: string) => void
+  canSendMessage: boolean
+  canStageContext: boolean
+  stagedInChat: boolean
+  onStageInChat: () => Promise<void>
+  onClearStagedContext: () => Promise<void>
+  onSubmitReview: () => Promise<void>
+  onCopyMarkdown: () => Promise<void>
+  onJumpToComment: (comment: ReviewComment) => void
+  onDeleteComment: (id: string) => Promise<void>
+  onClearAll: () => Promise<void>
 }
 
 export const ReviewTray: React.FC<ReviewTrayProps> = ({
@@ -42,29 +33,29 @@ export const ReviewTray: React.FC<ReviewTrayProps> = ({
   onDeleteComment,
   onClearAll,
 }) => {
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [copied, setCopied] = useState(false)
 
-  const fileCount = new Set(comments.map((c) => c.filePath)).size;
-  const hasContent = comments.length > 0 || generalNote.trim().length > 0;
+  const fileCount = new Set(comments.map(c => c.filePath)).size
+  const hasContent = comments.length > 0 || generalNote.trim().length > 0
 
   const handleCopy = async () => {
-    await onCopyMarkdown();
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
-  };
+    await onCopyMarkdown()
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1800)
+  }
 
   const handleSubmit = async () => {
-    if (!hasContent || submitting) return;
-    setSubmitting(true);
+    if (!hasContent || submitting) return
+    setSubmitting(true)
     try {
-      await onSubmitReview();
-      setDrawerOpen(false);
+      await onSubmitReview()
+      setDrawerOpen(false)
     } finally {
-      setSubmitting(false);
+      setSubmitting(false)
     }
-  };
+  }
 
   return (
     <footer className="review-tray">
@@ -72,7 +63,7 @@ export const ReviewTray: React.FC<ReviewTrayProps> = ({
         <div className="review-drawer">
           <div className="drawer-header">
             <span className="drawer-title">
-              Accumulated Review ({comments.length} comment{comments.length === 1 ? '' : 's'})
+              Accumulated Review ({comments.length} comment{comments.length === 1 ? "" : "s"})
             </span>
             {comments.length > 0 && (
               <button type="button" className="btn-ghost btn-xs danger" onClick={() => void onClearAll()}>
@@ -85,7 +76,7 @@ export const ReviewTray: React.FC<ReviewTrayProps> = ({
           <div className="drawer-note">
             <textarea
               value={generalNote}
-              onChange={(e) => onGeneralNoteChange(e.target.value)}
+              onChange={e => onGeneralNoteChange(e.target.value)}
               placeholder="Optional overall review summary (included when you stage or submit)..."
               rows={2}
             />
@@ -97,16 +88,16 @@ export const ReviewTray: React.FC<ReviewTrayProps> = ({
                 No line comments yet. Click or drag across line numbers in any file to add one.
               </div>
             ) : (
-              comments.map((c) => {
-                const range = c.startLine === c.endLine ? `L${c.startLine}` : `L${c.startLine}–L${c.endLine}`;
+              comments.map(c => {
+                const range = c.startLine === c.endLine ? `L${c.startLine}` : `L${c.startLine}–L${c.endLine}`
                 return (
                   <div key={c.id} className="drawer-item">
                     <button
                       type="button"
                       className="drawer-item-main"
                       onClick={() => {
-                        onJumpToComment(c);
-                        setDrawerOpen(false);
+                        onJumpToComment(c)
+                        setDrawerOpen(false)
                       }}
                     >
                       <div className="drawer-item-meta">
@@ -124,7 +115,7 @@ export const ReviewTray: React.FC<ReviewTrayProps> = ({
                       <Trash2 size={12} />
                     </button>
                   </div>
-                );
+                )
               })
             )}
           </div>
@@ -132,12 +123,12 @@ export const ReviewTray: React.FC<ReviewTrayProps> = ({
       )}
 
       <div className="tray-bar">
-        <button type="button" className="tray-toggle" onClick={() => setDrawerOpen((v) => !v)}>
+        <button type="button" className="tray-toggle" onClick={() => setDrawerOpen(v => !v)}>
           <MessageSquareText size={14} />
           <span>
             {comments.length === 0
-              ? 'No comments yet'
-              : `${comments.length} comment${comments.length === 1 ? '' : 's'} · ${fileCount} file${fileCount === 1 ? '' : 's'}`}
+              ? "No comments yet"
+              : `${comments.length} comment${comments.length === 1 ? "" : "s"} · ${fileCount} file${fileCount === 1 ? "" : "s"}`}
           </span>
           {drawerOpen ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
         </button>
@@ -146,15 +137,13 @@ export const ReviewTray: React.FC<ReviewTrayProps> = ({
           {canStageContext && (
             <button
               type="button"
-              className={`btn-secondary ${stagedInChat ? 'staged-active' : ''}`}
+              className={`btn-secondary ${stagedInChat ? "staged-active" : ""}`}
               disabled={!hasContent && !stagedInChat}
-              onClick={() =>
-                stagedInChat && !hasContent ? void onClearStagedContext() : void onStageInChat()
-              }
+              onClick={() => (stagedInChat && !hasContent ? void onClearStagedContext() : void onStageInChat())}
               title="Attach accumulated review as a pill in Antigravity's chatbox so you can send it with your own message"
             >
               <Paperclip size={13} />
-              <span>{stagedInChat ? 'Update Chatbox Pill' : 'Stage in Chatbox'}</span>
+              <span>{stagedInChat ? "Update Chatbox Pill" : "Stage in Chatbox"}</span>
             </button>
           )}
 
@@ -166,7 +155,7 @@ export const ReviewTray: React.FC<ReviewTrayProps> = ({
             title="Copy formatted Markdown review to clipboard"
           >
             {copied ? <Check size={13} /> : <ClipboardCopy size={13} />}
-            <span>{copied ? 'Copied' : 'Copy'}</span>
+            <span>{copied ? "Copied" : "Copy"}</span>
           </button>
 
           {canSendMessage && (
@@ -178,11 +167,11 @@ export const ReviewTray: React.FC<ReviewTrayProps> = ({
               title="Send all accumulated comments directly into this conversation"
             >
               <Send size={13} />
-              <span>{submitting ? 'Submitting...' : 'Submit Review'}</span>
+              <span>{submitting ? "Submitting..." : "Submit Review"}</span>
             </button>
           )}
         </div>
       </div>
     </footer>
-  );
-};
+  )
+}

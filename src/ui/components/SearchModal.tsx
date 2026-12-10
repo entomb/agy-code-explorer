@@ -1,57 +1,57 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, Search, X } from 'lucide-react';
-import type { PeekSnippetLine, SearchMatch, SearchResponse, SearchSubmatch } from '../../shared/types.js';
-import { FileIcon } from './FileIcon.js';
-import { TokenLine } from './TokenLine.js';
+import React, { useEffect, useRef, useState } from "react"
+import { ArrowUpRight, Search, X } from "lucide-react"
+import type { PeekSnippetLine, SearchMatch, SearchResponse, SearchSubmatch } from "../../shared/types.js"
+import { FileIcon } from "./FileIcon.js"
+import { TokenLine } from "./TokenLine.js"
 
 export interface GlobalSearchOptions {
-  query: string;
-  caseSensitive: boolean;
-  wholeWord: boolean;
-  regex: boolean;
+  query: string
+  caseSensitive: boolean
+  wholeWord: boolean
+  regex: boolean
 }
 
 interface SearchModalProps {
-  open: boolean;
-  repoRoot: string | null;
-  respectGitignore: boolean;
-  searchState: GlobalSearchOptions;
-  onSearchStateChange: (next: GlobalSearchOptions) => void;
-  openToken: number;
-  onClose: () => void;
-  onSearch: (opts: GlobalSearchOptions) => Promise<SearchResponse>;
-  onLoadPreview: (filePath: string, line: number) => Promise<PeekSnippetLine[]>;
-  onNavigate: (match: SearchMatch, opts: GlobalSearchOptions) => void;
+  open: boolean
+  repoRoot: string | null
+  respectGitignore: boolean
+  searchState: GlobalSearchOptions
+  onSearchStateChange: (next: GlobalSearchOptions) => void
+  openToken: number
+  onClose: () => void
+  onSearch: (opts: GlobalSearchOptions) => Promise<SearchResponse>
+  onLoadPreview: (filePath: string, line: number) => Promise<PeekSnippetLine[]>
+  onNavigate: (match: SearchMatch, opts: GlobalSearchOptions) => void
 }
 
 function renderTrimmedSnippet(lineText: string, submatches: SearchSubmatch[]) {
-  const leading = lineText.length - lineText.trimStart().length;
-  const trimmed = lineText.trimStart();
-  if (!submatches.length) return trimmed;
+  const leading = lineText.length - lineText.trimStart().length
+  const trimmed = lineText.trimStart()
+  if (!submatches.length) return trimmed
 
-  const parts: React.ReactNode[] = [];
-  let cursor = 0;
+  const parts: React.ReactNode[] = []
+  let cursor = 0
 
   for (let i = 0; i < submatches.length; i++) {
-    const sm = submatches[i]!;
-    const s = Math.max(0, sm.start - leading);
-    const e = Math.max(s, Math.min(trimmed.length, sm.end - leading));
+    const sm = submatches[i]!
+    const s = Math.max(0, sm.start - leading)
+    const e = Math.max(s, Math.min(trimmed.length, sm.end - leading))
     if (s > cursor) {
-      parts.push(trimmed.slice(cursor, s));
+      parts.push(trimmed.slice(cursor, s))
     }
     if (e > s) {
       parts.push(
         <mark key={i} className="search-list-mark">
           {trimmed.slice(s, e)}
-        </mark>,
-      );
+        </mark>
+      )
     }
-    cursor = Math.max(cursor, e);
+    cursor = Math.max(cursor, e)
   }
   if (cursor < trimmed.length) {
-    parts.push(trimmed.slice(cursor));
+    parts.push(trimmed.slice(cursor))
   }
-  return parts;
+  return parts
 }
 
 export const SearchModal: React.FC<SearchModalProps> = ({
@@ -66,90 +66,90 @@ export const SearchModal: React.FC<SearchModalProps> = ({
   onLoadPreview,
   onNavigate,
 }) => {
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const listRef = useRef<HTMLDivElement | null>(null);
-  const seqRef = useRef(0);
-  const previewCacheRef = useRef<Map<string, PeekSnippetLine[]>>(new Map());
+  const inputRef = useRef<HTMLInputElement | null>(null)
+  const listRef = useRef<HTMLDivElement | null>(null)
+  const seqRef = useRef(0)
+  const previewCacheRef = useRef<Map<string, PeekSnippetLine[]>>(new Map())
 
-  const [matches, setMatches] = useState<SearchMatch[]>([]);
-  const [fileCount, setFileCount] = useState(0);
-  const [truncated, setTruncated] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const [searching, setSearching] = useState(false);
-  const [activeIdx, setActiveIdx] = useState(0);
-  const [previewLines, setPreviewLines] = useState<PeekSnippetLine[]>([]);
-  const [loadingPreview, setLoadingPreview] = useState(false);
+  const [matches, setMatches] = useState<SearchMatch[]>([])
+  const [fileCount, setFileCount] = useState(0)
+  const [truncated, setTruncated] = useState(false)
+  const [searchError, setSearchError] = useState<string | null>(null)
+  const [searching, setSearching] = useState(false)
+  const [activeIdx, setActiveIdx] = useState(0)
+  const [previewLines, setPreviewLines] = useState<PeekSnippetLine[]>([])
+  const [loadingPreview, setLoadingPreview] = useState(false)
 
   // Clear cached results and previews when switching repositories.
   useEffect(() => {
-    previewCacheRef.current.clear();
-    setMatches([]);
-    setFileCount(0);
-    setTruncated(false);
-    setActiveIdx(0);
-    setPreviewLines([]);
-    setSearchError(null);
-  }, [repoRoot]);
+    previewCacheRef.current.clear()
+    setMatches([])
+    setFileCount(0)
+    setTruncated(false)
+    setActiveIdx(0)
+    setPreviewLines([])
+    setSearchError(null)
+  }, [repoRoot])
 
   // Focus & select input each time the modal opens.
   useEffect(() => {
-    if (!open) return;
+    if (!open) return
     const t = window.setTimeout(() => {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    }, 10);
-    return () => window.clearTimeout(t);
-  }, [open, openToken]);
+      inputRef.current?.focus()
+      inputRef.current?.select()
+    }, 10)
+    return () => window.clearTimeout(t)
+  }, [open, openToken])
 
   // Debounced global search whenever query or search options change while open.
   useEffect(() => {
-    if (!open || !repoRoot) return;
-    const q = searchState.query;
+    if (!open || !repoRoot) return
+    const q = searchState.query
     if (!q.trim()) {
-      setMatches([]);
-      setFileCount(0);
-      setTruncated(false);
-      setSearchError(null);
-      setPreviewLines([]);
-      setActiveIdx(0);
-      setSearching(false);
-      return;
+      setMatches([])
+      setFileCount(0)
+      setTruncated(false)
+      setSearchError(null)
+      setPreviewLines([])
+      setActiveIdx(0)
+      setSearching(false)
+      return
     }
 
-    const reqId = ++seqRef.current;
+    const reqId = ++seqRef.current
     const queryOpts: GlobalSearchOptions = {
       query: searchState.query,
       caseSensitive: searchState.caseSensitive,
       wholeWord: searchState.wholeWord,
       regex: searchState.regex,
-    };
-    setSearching(true);
+    }
+    setSearching(true)
     const timer = window.setTimeout(() => {
       void onSearch(queryOpts)
-        .then((res) => {
-          if (seqRef.current !== reqId) return;
-          setSearching(false);
-          setSearchError(res.error ?? null);
-          setMatches(res.matches);
-          setFileCount(res.fileCount);
-          setTruncated(res.truncated);
-          setActiveIdx(0);
+        .then(res => {
+          if (seqRef.current !== reqId) return
+          setSearching(false)
+          setSearchError(res.error ?? null)
+          setMatches(res.matches)
+          setFileCount(res.fileCount)
+          setTruncated(res.truncated)
+          setActiveIdx(0)
           if (res.matches[0] && res.initialPreview) {
-            const first = res.matches[0];
-            previewCacheRef.current.set(`${first.filePath}:${first.line}`, res.initialPreview);
-            setPreviewLines(res.initialPreview);
+            const first = res.matches[0]
+            previewCacheRef.current.set(`${first.filePath}:${first.line}`, res.initialPreview)
+            setPreviewLines(res.initialPreview)
           } else {
-            setPreviewLines([]);
+            setPreviewLines([])
           }
         })
-        .catch((err) => {
-          if (seqRef.current !== reqId) return;
-          setSearching(false);
-          setSearchError(err instanceof Error ? err.message : String(err));
-        });
-    }, 170);
+        .catch(err => {
+          if (seqRef.current !== reqId) return
+          setSearching(false)
+          setSearchError(err instanceof Error ? err.message : String(err))
+        })
+    }, 170)
 
-    return () => window.clearTimeout(timer);
+    return () => window.clearTimeout(timer)
   }, [
     open,
     repoRoot,
@@ -159,82 +159,82 @@ export const SearchModal: React.FC<SearchModalProps> = ({
     searchState.wholeWord,
     searchState.regex,
     onSearch,
-  ]);
+  ])
 
-  const activeMatch = matches[activeIdx];
+  const activeMatch = matches[activeIdx]
 
   // Fetch ±8-line Shiki preview lazily when moving across matches.
   useEffect(() => {
     if (!open || !activeMatch) {
-      setPreviewLines([]);
-      return;
+      setPreviewLines([])
+      return
     }
 
-    const key = `${activeMatch.filePath}:${activeMatch.line}`;
-    const cached = previewCacheRef.current.get(key);
+    const key = `${activeMatch.filePath}:${activeMatch.line}`
+    const cached = previewCacheRef.current.get(key)
     if (cached) {
-      setPreviewLines(cached);
-      setLoadingPreview(false);
-      return;
+      setPreviewLines(cached)
+      setLoadingPreview(false)
+      return
     }
 
-    let cancelled = false;
-    setLoadingPreview(true);
+    let cancelled = false
+    setLoadingPreview(true)
     void onLoadPreview(activeMatch.filePath, activeMatch.line)
-      .then((lines) => {
-        if (cancelled) return;
-        if (previewCacheRef.current.size > 120) previewCacheRef.current.clear();
-        previewCacheRef.current.set(key, lines);
-        setPreviewLines(lines);
-        setLoadingPreview(false);
+      .then(lines => {
+        if (cancelled) return
+        if (previewCacheRef.current.size > 120) previewCacheRef.current.clear()
+        previewCacheRef.current.set(key, lines)
+        setPreviewLines(lines)
+        setLoadingPreview(false)
       })
       .catch(() => {
-        if (!cancelled) setLoadingPreview(false);
-      });
+        if (!cancelled) setLoadingPreview(false)
+      })
 
     return () => {
-      cancelled = true;
-    };
-  }, [activeMatch, onLoadPreview, open]);
+      cancelled = true
+    }
+  }, [activeMatch, onLoadPreview, open])
 
   // Keep active result visible when arrowing through the list.
   useEffect(() => {
-    if (!open) return;
-    const item = listRef.current?.querySelector(`[data-search-idx="${activeIdx}"]`);
-    item?.scrollIntoView({ block: 'nearest' });
-  }, [activeIdx, open]);
+    if (!open) return
+    const item = listRef.current?.querySelector(`[data-search-idx="${activeIdx}"]`)
+    item?.scrollIntoView({ block: "nearest" })
+  }, [activeIdx, open])
 
   // Keyboard navigation works smoothly even while focus stays in the search input.
   useEffect(() => {
-    if (!open) return;
+    if (!open) return
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      } else if (e.key === 'ArrowDown') {
+      if (e.key === "Escape") {
+        e.preventDefault()
+        onClose()
+      } else if (e.key === "ArrowDown") {
         if (matches.length > 0) {
-          e.preventDefault();
-          setActiveIdx((i) => Math.min(matches.length - 1, i + 1));
+          e.preventDefault()
+          setActiveIdx(i => Math.min(matches.length - 1, i + 1))
         }
-      } else if (e.key === 'ArrowUp') {
+      } else if (e.key === "ArrowUp") {
         if (matches.length > 0) {
-          e.preventDefault();
-          setActiveIdx((i) => Math.max(0, i - 1));
+          e.preventDefault()
+          setActiveIdx(i => Math.max(0, i - 1))
         }
-      } else if (e.key === 'Enter' && activeMatch) {
-        e.preventDefault();
-        onNavigate(activeMatch, searchState);
+      } else if (e.key === "Enter" && activeMatch) {
+        e.preventDefault()
+        onNavigate(activeMatch, searchState)
       }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeMatch, matches.length, onClose, onNavigate, open, searchState]);
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [activeMatch, matches.length, onClose, onNavigate, open, searchState])
 
-  if (!open) return null;
+  if (!open) return null
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="peek-modal search-modal" onClick={(e) => e.stopPropagation()}>
+      <div className="peek-modal search-modal" onClick={e => e.stopPropagation()}>
         <div className="search-modal-bar">
           <Search size={15} className="search-icon" />
           <input
@@ -242,7 +242,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
             type="text"
             className="search-modal-input"
             value={searchState.query}
-            onChange={(e) => onSearchStateChange({ ...searchState, query: e.target.value })}
+            onChange={e => onSearchStateChange({ ...searchState, query: e.target.value })}
             placeholder="Search across repository... (↑/↓ preview, Enter to jump)"
             aria-label="Global repository search"
           />
@@ -250,17 +250,15 @@ export const SearchModal: React.FC<SearchModalProps> = ({
           <div className="search-toggles">
             <button
               type="button"
-              className={`search-toggle-btn ${searchState.caseSensitive ? 'active' : ''}`}
+              className={`search-toggle-btn ${searchState.caseSensitive ? "active" : ""}`}
               title="Match Case"
-              onClick={() =>
-                onSearchStateChange({ ...searchState, caseSensitive: !searchState.caseSensitive })
-              }
+              onClick={() => onSearchStateChange({ ...searchState, caseSensitive: !searchState.caseSensitive })}
             >
               Aa
             </button>
             <button
               type="button"
-              className={`search-toggle-btn ${searchState.wholeWord ? 'active' : ''}`}
+              className={`search-toggle-btn ${searchState.wholeWord ? "active" : ""}`}
               title="Match Whole Word"
               onClick={() => onSearchStateChange({ ...searchState, wholeWord: !searchState.wholeWord })}
             >
@@ -268,7 +266,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
             </button>
             <button
               type="button"
-              className={`search-toggle-btn ${searchState.regex ? 'active' : ''}`}
+              className={`search-toggle-btn ${searchState.regex ? "active" : ""}`}
               title="Use Regular Expression"
               onClick={() => onSearchStateChange({ ...searchState, regex: !searchState.regex })}
             >
@@ -278,10 +276,10 @@ export const SearchModal: React.FC<SearchModalProps> = ({
 
           <span className="peek-count">
             {searching
-              ? 'Searching...'
+              ? "Searching..."
               : searchState.query.trim()
-                ? `${matches.length}${truncated ? '+' : ''} match${matches.length === 1 ? '' : 'es'} · ${fileCount} file${fileCount === 1 ? '' : 's'}`
-                : 'Ctrl+Shift+F'}
+                ? `${matches.length}${truncated ? "+" : ""} match${matches.length === 1 ? "" : "es"} · ${fileCount} file${fileCount === 1 ? "" : "s"}`
+                : "Ctrl+Shift+F"}
           </span>
 
           <button type="button" className="icon-btn-tiny" onClick={onClose} aria-label="Close">
@@ -301,17 +299,15 @@ export const SearchModal: React.FC<SearchModalProps> = ({
               <div className="tree-empty">No matches found.</div>
             ) : (
               matches.map((m, idx) => {
-                const baseName = m.filePath.split('/').pop() ?? m.filePath;
-                const dirPart = m.filePath.includes('/')
-                  ? m.filePath.slice(0, m.filePath.lastIndexOf('/'))
-                  : '';
+                const baseName = m.filePath.split("/").pop() ?? m.filePath
+                const dirPart = m.filePath.includes("/") ? m.filePath.slice(0, m.filePath.lastIndexOf("/")) : ""
 
                 return (
                   <button
                     key={`${m.filePath}:${m.line}:${idx}`}
                     data-search-idx={idx}
                     type="button"
-                    className={`peek-item ${idx === activeIdx ? 'active' : ''}`}
+                    className={`peek-item ${idx === activeIdx ? "active" : ""}`}
                     onClick={() => setActiveIdx(idx)}
                     onDoubleClick={() => onNavigate(m, searchState)}
                   >
@@ -325,7 +321,7 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                     {dirPart && <div className="peek-item-dir">{dirPart}</div>}
                     <div className="peek-item-code">{renderTrimmedSnippet(m.lineText, m.submatches)}</div>
                   </button>
-                );
+                )
               })
             )}
           </div>
@@ -352,18 +348,15 @@ export const SearchModal: React.FC<SearchModalProps> = ({
                     <div className="tree-empty">Loading preview...</div>
                   ) : (
                     <div className="code-table">
-                      {previewLines.map((ln) => (
-                        <div
-                          key={ln.lineNumber}
-                          className={`code-row ${ln.isTarget ? 'peek-target-line' : ''}`}
-                        >
+                      {previewLines.map(ln => (
+                        <div key={ln.lineNumber} className={`code-row ${ln.isTarget ? "peek-target-line" : ""}`}>
                           <div className="gutter-num">{ln.lineNumber}</div>
                           <div className="code-cell">
                             <TokenLine
                               tokens={ln.tokens}
                               searchMatches={
                                 ln.isTarget
-                                  ? activeMatch.submatches.map((s) => ({
+                                  ? activeMatch.submatches.map(s => ({
                                       start: s.start,
                                       end: s.end,
                                       active: true,
@@ -385,5 +378,5 @@ export const SearchModal: React.FC<SearchModalProps> = ({
         </div>
       </div>
     </div>
-  );
-};
+  )
+}
