@@ -8,17 +8,36 @@ Interactive **Code Explorer** plugin for Google Antigravity—bringing a reposit
 
 ## Screenshots
 
-### Multi-Line Review Comments & Repository Tree
-
-![Code Explorer file tree and multi-line review comment composer](screenshots/inline-review-comments.jpg)
-
-### Shiki Diff Viewer & Changed Files
-
-![Code Explorer unified diff view and changed files sidebar](screenshots/diff-viewer.jpg)
-
-### TypeScript Peek References
-
-![Code Explorer TypeScript Peek References modal with Shiki code preview](screenshots/peek-references.jpg)
+<table>
+  <tr>
+    <td colspan="2" align="center">
+      <a href="https://raw.githubusercontent.com/entomb/agy-code-explorer/main/screenshots/peek-references.jpg">
+        <img src="https://raw.githubusercontent.com/entomb/agy-code-explorer/main/screenshots/peek-references.jpg" alt="Code Explorer TypeScript Peek References modal with Shiki code preview" width="100%" />
+      </a>
+      <br />
+      <strong>TypeScript Peek References</strong><br />
+      <sub>Hover tooltips, Ctrl+Click go-to-definition, and ±8-line Shiki reference previews</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <a href="https://raw.githubusercontent.com/entomb/agy-code-explorer/main/screenshots/diff-viewer.jpg">
+        <img src="https://raw.githubusercontent.com/entomb/agy-code-explorer/main/screenshots/diff-viewer.jpg" alt="Code Explorer unified diff view and changed files sidebar" width="100%" />
+      </a>
+      <br />
+      <strong>Shiki Diff Viewer &amp; Changed Files</strong><br />
+      <sub>Split, unified, file, and Markdown views with intra-line word diffs</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <a href="https://raw.githubusercontent.com/entomb/agy-code-explorer/main/screenshots/inline-review-comments.jpg">
+        <img src="https://raw.githubusercontent.com/entomb/agy-code-explorer/main/screenshots/inline-review-comments.jpg" alt="Code Explorer file tree and multi-line review comment composer" width="100%" />
+      </a>
+      <br />
+      <strong>Multi-Line Review Comments &amp; Repository Tree</strong><br />
+      <sub>Drag line ranges, batch feedback, and stage or submit to chat</sub>
+    </td>
+  </tr>
+</table>
 
 ## Why
 
