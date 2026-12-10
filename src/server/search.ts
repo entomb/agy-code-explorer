@@ -204,11 +204,13 @@ export class SearchService {
     repoRoot: string,
     opts: SearchOptions
   ): Promise<{ matches: SearchMatch[]; truncated: boolean; error?: string }> {
-    const args = ["grep", "-n", "-I", "--no-color"]
+    // Include untracked working-tree files and match ripgrep's gitignore/node_modules rules.
+    const args = ["grep", "-n", "-I", "--no-color", "--untracked"]
+    if (opts.respectGitignore === false) args.push("--no-exclude-standard")
     if (!opts.caseSensitive) args.push("-i")
     if (opts.wholeWord) args.push("-w")
     args.push(opts.regex ? "-E" : "-F")
-    args.push("-e", opts.query)
+    args.push("-e", opts.query, "--", ".", ":!node_modules", ":!.pnpm-store")
 
     let stdout = ""
     try {
