@@ -12,6 +12,21 @@
     "type": "git",
     "url": "https://github.com/entomb/agy-code-explorer.git"
   },
+  "license": "MIT",
+  "keywords": [
+    "agy",
+    "agy-plugin",
+    "antigravity",
+    "antigravity-plugin",
+    "code-explorer",
+    "code-review",
+    "diff-viewer",
+    "google-antigravity",
+    "mcp-app",
+    "ripgrep",
+    "shiki",
+    "typescript"
+  ],
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Open Code Explorer for the current workspace",

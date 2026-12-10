@@ -3,13 +3,21 @@
   "version": "0.1.0",
   "description": "Interactive code explorer, Shiki diff viewer, TypeScript IntelliSense, ripgrep search, Markdown preview, and multi-line review comment plugin for Google Antigravity.",
   "keywords": [
+    "agy",
+    "agy-plugin",
     "antigravity",
     "antigravity-plugin",
+    "antigravity-plugins",
     "code-explorer",
     "code-review",
+    "coding-agent",
+    "developer-tools",
     "diff-viewer",
+    "google-antigravity",
     "mcp",
     "mcp-app",
+    "mcp-server",
+    "model-context-protocol",
     "ripgrep",
     "shiki",
     "typescript"
@@ -22,7 +30,7 @@
   "author": "Jonathan Tavares <jonathan@wearesingular.com>",
   "repository": {
     "type": "git",
-    "url": "https://github.com/entomb/agy-code-explorer.git"
+    "url": "git+https://github.com/entomb/agy-code-explorer.git"
   },
   "bin": {
     "agy-code-explorer": "dist/server/server/index.js",
