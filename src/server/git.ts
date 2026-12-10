@@ -13,11 +13,13 @@ import type {
   FileTreeDirNode,
   FileTreeFileNode,
   FileTreeNode,
+  FileViewData,
   RepoInfo,
   SplitRow,
   TreeMode,
   WordHighlight,
 } from "../shared/types.js"
+import { detectPreviewKind } from "../shared/preview.js"
 import type { HighlighterService } from "./highlight.js"
 import { captureWorkingTreeSnapshot, readTurnSnapshot } from "./turn-hook.js"
 
@@ -469,9 +471,28 @@ export class GitService {
     changedFile: ChangedFile | undefined,
     highlighter: HighlighterService,
     dataDir?: string
-  ) {
-    const raw = await this.loadRawFilePair(repoRoot, filePath, target, baseRef, changedFile, dataDir)
+  ): Promise<FileViewData> {
     const language = highlighter.detectLanguage(filePath)
+    const previewKind = detectPreviewKind(filePath, language)
+
+    // Raster images are loaded on demand via review_asset / review_image_diff with a higher byte cap.
+    if (previewKind === "image") {
+      return {
+        filePath,
+        oldPath: changedFile?.oldPath,
+        status: changedFile?.status,
+        language,
+        previewKind,
+        binary: true,
+        additions: changedFile?.additions ?? 0,
+        deletions: changedFile?.deletions ?? 0,
+        hasDiff: Boolean(changedFile),
+        splitRows: [],
+        currentLines: [],
+      }
+    }
+
+    const raw = await this.loadRawFilePair(repoRoot, filePath, target, baseRef, changedFile, dataDir)
 
     if (raw.binary) {
       return {
@@ -479,6 +500,7 @@ export class GitService {
         oldPath: changedFile?.oldPath,
         status: changedFile?.status,
         language,
+        ...(previewKind ? { previewKind } : {}),
         binary: true,
         message: "Binary file cannot be rendered as text diff.",
         additions: changedFile?.additions ?? 0,
@@ -495,6 +517,7 @@ export class GitService {
         oldPath: changedFile?.oldPath,
         status: changedFile?.status,
         language,
+        ...(previewKind ? { previewKind } : {}),
         tooLarge: true,
         message: raw.message ?? "File is too large to render interactively.",
         additions: changedFile?.additions ?? 0,
@@ -514,6 +537,7 @@ export class GitService {
         oldPath: changedFile?.oldPath,
         status: changedFile?.status,
         language,
+        ...(previewKind ? { previewKind } : {}),
         tooLarge: true,
         message: `File has ${Math.max(oldLinesRaw.length, newLinesRaw.length)} lines (limit ${MAX_DIFF_LINES}).`,
         additions: changedFile?.additions ?? 0,
@@ -558,11 +582,46 @@ export class GitService {
       oldPath: changedFile?.oldPath,
       status: changedFile?.status,
       language,
+      ...(previewKind ? { previewKind } : {}),
       additions,
       deletions,
       hasDiff,
       splitRows,
       currentLines,
+    }
+  }
+
+  /**
+   * Reads raw before/after buffers for a file across any diff target (including renames and deletions).
+   * Used for visual image and SVG diffs without subjecting binary assets to text diff limits.
+   */
+  async readBinaryFilePair(
+    repoRoot: string,
+    filePath: string,
+    target: DiffTarget,
+    baseRef: string,
+    changedFile: ChangedFile | undefined,
+    dataDir: string | undefined,
+    maxBytes: number
+  ): Promise<{
+    oldBuffer: Buffer | null | "TOO_LARGE"
+    newBuffer: Buffer | null | "TOO_LARGE"
+    oldPath: string
+    newPath: string
+  }> {
+    const { oldRef, newRef } = await this.resolveCompareRef(repoRoot, target, baseRef, dataDir)
+    const oldLookupPath = changedFile?.oldPath ?? filePath
+
+    const [oldBuffer, newBuffer] = await Promise.all([
+      this.readRefOrDisk(repoRoot, oldRef, oldLookupPath, maxBytes),
+      this.readRefOrDisk(repoRoot, newRef, filePath, maxBytes),
+    ])
+
+    return {
+      oldBuffer,
+      newBuffer,
+      oldPath: oldLookupPath,
+      newPath: filePath,
     }
   }
 
@@ -609,7 +668,8 @@ export class GitService {
   private async readRefOrDisk(
     repoRoot: string,
     ref: string | null,
-    relPath: string
+    relPath: string,
+    maxBytes = MAX_FILE_BYTES
   ): Promise<Buffer | null | "TOO_LARGE"> {
     if (ref === null) {
       const absPath = path.resolve(repoRoot, relPath)
@@ -619,7 +679,7 @@ export class GitService {
       try {
         const stat = await fs.stat(absPath)
         if (!stat.isFile()) return null
-        if (stat.size > MAX_FILE_BYTES) return "TOO_LARGE"
+        if (stat.size > maxBytes) return "TOO_LARGE"
         return await fs.readFile(absPath)
       } catch {
         return null
@@ -631,10 +691,10 @@ export class GitService {
       const { stdout } = await execFileAsync("git", ["show", spec], {
         cwd: repoRoot,
         encoding: "buffer",
-        maxBuffer: MAX_FILE_BYTES + 1024 * 64,
+        maxBuffer: maxBytes + 1024 * 64,
         env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
       })
-      if (stdout.length > MAX_FILE_BYTES) return "TOO_LARGE"
+      if (stdout.length > maxBytes) return "TOO_LARGE"
       return stdout
     } catch {
       return null

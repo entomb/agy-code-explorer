@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url"
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod"
+import { AssetService } from "./assets.js"
 import { GitService } from "./git.js"
 import { HighlighterService } from "./highlight.js"
 import { detectHostOpenCapabilities, openExternalPath } from "./os-open.js"
@@ -49,6 +50,7 @@ function resolveUiHtmlPath(): string {
 
 const dataDir = parseDataDir()
 const git = new GitService()
+const assets = new AssetService()
 const highlighter = new HighlighterService()
 const searchService = new SearchService(highlighter)
 const tsIntel = new TsIntelService(highlighter)
@@ -184,7 +186,7 @@ server.registerTool(
   {
     title: "Code Explorer",
     description:
-      "Open the interactive Code Explorer side pane (file tree, Shiki diff viewer with side-by-side/unified/file/Markdown preview modes, TypeScript IntelliSense, ripgrep search, and multi-line comment batching). Pass repoPath when inspecting a specific workspace.",
+      "Open the interactive Code Explorer side pane (file tree, Shiki diff viewer with side-by-side/unified/file modes, rich previews for Markdown with images and Mermaid diagrams, CSV/TSV tables, standalone images/SVGs with visual Git diff, TypeScript IntelliSense, ripgrep search, and multi-line comment batching). Pass repoPath when inspecting a specific workspace.",
     inputSchema: {
       repoPath: z.string().optional().describe("Absolute path inside a git repository to inspect."),
       diffTarget: DIFF_TARGET_SCHEMA.optional().describe("Git comparison target."),
@@ -508,6 +510,59 @@ server.registerTool(
     })
     return {
       content: [{ type: "text", text: `${result.matches.length} match(es)` }],
+      structuredContent: result as unknown as Record<string, unknown>,
+    }
+  }
+)
+
+server.registerTool(
+  "review_asset",
+  {
+    title: "Load Image Asset",
+    description:
+      "App-only tool to load a local repo image or SSRF-guarded external https:// image as a data: URI for Markdown and Image previews.",
+    inputSchema: {
+      repoRoot: z.string(),
+      src: z.string(),
+      sourceFilePath: z.string().optional(),
+    },
+    _meta: APP_ONLY_META,
+  },
+  async ({ repoRoot, src, sourceFilePath }) => {
+    const result = await assets.resolveAsset(repoRoot, src, sourceFilePath)
+    return {
+      content: [{ type: "text", text: result.ok ? (result.mimeType ?? "image") : (result.error ?? "failed") }],
+      structuredContent: result as unknown as Record<string, unknown>,
+    }
+  }
+)
+
+server.registerTool(
+  "review_image_diff",
+  {
+    title: "Load Visual Image Diff",
+    description: "App-only tool to load before/after image or SVG data: URIs across any git diff target.",
+    inputSchema: {
+      repoRoot: z.string(),
+      filePath: z.string(),
+      diffTarget: DIFF_TARGET_SCHEMA,
+      baseRef: z.string().optional(),
+    },
+    _meta: APP_ONLY_META,
+  },
+  async ({ repoRoot, filePath, diffTarget, baseRef }) => {
+    const effectiveBase = baseRef?.trim() || "main"
+    let changedFile
+    try {
+      const changedFiles = await git.getChangedFiles(repoRoot, diffTarget, effectiveBase, dataDir)
+      changedFile = changedFiles.find(f => f.path === filePath)
+    } catch {
+      changedFile = undefined
+    }
+
+    const result = await assets.loadImageDiff(git, repoRoot, filePath, diffTarget, effectiveBase, changedFile, dataDir)
+    return {
+      content: [{ type: "text", text: result.ok ? "ok" : (result.error ?? "failed") }],
       structuredContent: result as unknown as Record<string, unknown>,
     }
   }

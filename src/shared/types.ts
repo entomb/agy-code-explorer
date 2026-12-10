@@ -1,3 +1,7 @@
+import type { PreviewKind } from "./preview.js"
+
+export type { PreviewKind }
+
 export type DiffTarget = "uncommitted" | "last-turn" | "merge-base" | "local-vs-remote" | "last-commit" | "custom"
 
 export type FileStatus = "M" | "A" | "D" | "R" | "?"
@@ -65,6 +69,7 @@ export interface FileViewData {
   oldPath?: string
   status?: FileStatus
   language: string
+  previewKind?: PreviewKind
   binary?: boolean
   tooLarge?: boolean
   message?: string
@@ -73,6 +78,29 @@ export interface FileViewData {
   hasDiff: boolean
   splitRows: SplitRow[]
   currentLines: DiffLine[]
+}
+
+export interface AssetResult {
+  ok: boolean
+  dataUri?: string
+  mimeType?: string
+  byteSize?: number
+  error?: string
+}
+
+export interface ImageDiffSide {
+  dataUri: string
+  mimeType: string
+  byteSize: number
+  path: string
+}
+
+export interface ImageDiffResult {
+  ok: boolean
+  status?: FileStatus
+  oldImage: ImageDiffSide | null
+  newImage: ImageDiffSide | null
+  error?: string
 }
 
 export interface ReviewComment {
