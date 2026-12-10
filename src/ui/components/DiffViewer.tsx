@@ -14,19 +14,37 @@ import {
   FileText,
   FolderOpen,
   FoldVertical,
+  Image,
   MessageSquarePlus,
   Pencil,
   Plus,
   Rows2,
   Search,
+  Table2,
   Trash2,
   UnfoldVertical,
+  Workflow,
   X,
 } from "lucide-react"
-import type { DiffLine, FileViewData, HoverResult, ReviewComment, SplitRow, ViewMode } from "../../shared/types.js"
+import type {
+  AssetResult,
+  DiffLine,
+  DiffTarget,
+  FileViewData,
+  HoverResult,
+  ImageDiffResult,
+  PreviewKind,
+  ReviewComment,
+  SplitRow,
+  ViewMode,
+} from "../../shared/types.js"
+import { detectPreviewKind } from "../../shared/preview.js"
+import { CsvPreview } from "./CsvPreview.js"
 import { FileIcon } from "./FileIcon.js"
 import { HoverTooltip } from "./HoverTooltip.js"
+import { ImageViewer } from "./ImageViewer.js"
 import { MarkdownPreview } from "./MarkdownPreview.js"
+import { MermaidDiagram } from "./MermaidDiagram.js"
 import { TokenLine, type SearchHighlightRange } from "./TokenLine.js"
 
 const TS_LANGS = new Set(["typescript", "tsx", "javascript", "jsx"])
@@ -58,6 +76,9 @@ function findIdentTarget(target: EventTarget | null): HTMLElement | null {
 interface DiffViewerProps {
   file: FileViewData | null
   loading: boolean
+  theme: "light" | "dark"
+  diffTarget: DiffTarget
+  baseRef: string
   viewMode: ViewMode
   onViewModeChange: (mode: ViewMode) => void
   comments: ReviewComment[]
@@ -66,6 +87,10 @@ interface DiffViewerProps {
   onOpenExternal: (action: "open-file" | "reveal-location" | "open-with") => void
   onCopyPath: (relPath: string) => void
   onOpenLink?: (url: string) => void
+  onNavigateFile?: (relPath: string) => void
+  onResolveAsset: (src: string, sourceFilePath?: string) => Promise<AssetResult>
+  onLoadImageDiff: (filePath: string) => Promise<ImageDiffResult>
+  onNotify?: (message: string) => void
   onOpenNativeFile?: () => void
   canGoBack: boolean
   canGoForward: boolean
@@ -159,6 +184,9 @@ function buildFoldedSegments(rows: SplitRow[], showFullContext: boolean, expande
 export const DiffViewer: React.FC<DiffViewerProps> = ({
   file,
   loading,
+  theme,
+  diffTarget,
+  baseRef,
   viewMode,
   onViewModeChange,
   comments,
@@ -167,6 +195,10 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
   onOpenExternal,
   onCopyPath,
   onOpenLink,
+  onNavigateFile,
+  onResolveAsset,
+  onLoadImageDiff,
+  onNotify,
   onOpenNativeFile,
   canGoBack,
   canGoForward,
@@ -238,11 +270,26 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
 
   useEffect(() => () => clearHoverTimers(), [])
 
+  const previewKind: PreviewKind | null = file
+    ? (file.previewKind ?? detectPreviewKind(file.filePath, file.language))
+    : null
+  const isRasterImage = previewKind === "image"
+  const hasTextPreview = Boolean(previewKind && !isRasterImage)
+  const effectiveMode: ViewMode = isRasterImage
+    ? "preview"
+    : viewMode === "preview" && hasTextPreview
+      ? "preview"
+      : !file?.hasDiff
+        ? "file"
+        : viewMode === "preview"
+          ? "split"
+          : viewMode
+
   // Capture Ctrl+F / Cmd+F for in-file find (pre-filling any single-line text selection).
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
-        if (!file) return
+        if (!file || effectiveMode === "preview") return
         e.preventDefault()
         e.stopPropagation()
         const sel = getSingleLineSelection()
@@ -259,7 +306,7 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
     }
     window.addEventListener("keydown", onKeyDown, true)
     return () => window.removeEventListener("keydown", onKeyDown, true)
-  }, [file, findRegex])
+  }, [effectiveMode, file, findRegex])
 
   // Scroll to and highlight target line when jumping via Ctrl+Click or Peek modal.
   useEffect(() => {
@@ -571,10 +618,6 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
     )
   }
 
-  const isMarkdown = Boolean(
-    file && (/\.mdx?$/i.test(file.filePath) || file.language === "markdown" || file.language === "mdx")
-  )
-
   const isTsInteractive = Boolean(file && TS_LANGS.has(file.language))
 
   const handleCodeMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -659,18 +702,14 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
     }
   }
 
-  const effectiveMode: ViewMode =
-    viewMode === "preview" && isMarkdown
-      ? "preview"
-      : !file?.hasDiff
-        ? "file"
-        : viewMode === "preview"
-          ? "split"
-          : viewMode
-
-  const rawMarkdown = useMemo(
-    () => (file && isMarkdown && effectiveMode === "preview" ? file.currentLines.map(l => l.text).join("\n") : ""),
-    [effectiveMode, file, isMarkdown]
+  const rawTextContent = useMemo(
+    () =>
+      file &&
+      effectiveMode === "preview" &&
+      (previewKind === "markdown" || previewKind === "csv" || previewKind === "mermaid")
+        ? file.currentLines.map(l => l.text).join("\n")
+        : "",
+    [effectiveMode, file, previewKind]
   )
 
   // Compute in-file find matches across the active view mode.
@@ -844,6 +883,10 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
     )
   }
 
+  const usesPinnedPreviewPane =
+    isRasterImage ||
+    (effectiveMode === "preview" && (previewKind === "csv" || previewKind === "mermaid" || previewKind === "svg"))
+
   return (
     <main className="viewer">
       <header className="file-header">
@@ -883,48 +926,66 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
         </div>
 
         <div className="file-header-controls">
-          <div className="mode-switch" role="group" aria-label="View mode">
-            <button
-              type="button"
-              className={`mode-btn ${effectiveMode === "split" ? "active" : ""}`}
-              disabled={!file.hasDiff}
-              title={file.hasDiff ? "Side-by-side diff" : "No diff for this file"}
-              onClick={() => onViewModeChange("split")}
-            >
-              <Columns2 size={13} />
-              <span>Split</span>
-            </button>
-            <button
-              type="button"
-              className={`mode-btn ${effectiveMode === "unified" ? "active" : ""}`}
-              disabled={!file.hasDiff}
-              title={file.hasDiff ? "Unified diff" : "No diff for this file"}
-              onClick={() => onViewModeChange("unified")}
-            >
-              <Rows2 size={13} />
-              <span>Unified</span>
-            </button>
-            <button
-              type="button"
-              className={`mode-btn ${effectiveMode === "file" ? "active" : ""}`}
-              title="Current file only"
-              onClick={() => onViewModeChange("file")}
-            >
-              <FileText size={13} />
-              <span>File</span>
-            </button>
-            {isMarkdown && (
+          {!isRasterImage && (
+            <div className="mode-switch" role="group" aria-label="View mode">
               <button
                 type="button"
-                className={`mode-btn ${effectiveMode === "preview" ? "active" : ""}`}
-                title="Rendered Markdown preview"
-                onClick={() => onViewModeChange("preview")}
+                className={`mode-btn ${effectiveMode === "split" ? "active" : ""}`}
+                disabled={!file.hasDiff}
+                title={file.hasDiff ? "Side-by-side diff" : "No diff for this file"}
+                onClick={() => onViewModeChange("split")}
               >
-                <BookOpen size={13} />
-                <span>Preview</span>
+                <Columns2 size={13} />
+                <span>Split</span>
               </button>
-            )}
-          </div>
+              <button
+                type="button"
+                className={`mode-btn ${effectiveMode === "unified" ? "active" : ""}`}
+                disabled={!file.hasDiff}
+                title={file.hasDiff ? "Unified diff" : "No diff for this file"}
+                onClick={() => onViewModeChange("unified")}
+              >
+                <Rows2 size={13} />
+                <span>Unified</span>
+              </button>
+              <button
+                type="button"
+                className={`mode-btn ${effectiveMode === "file" ? "active" : ""}`}
+                title="Current file only"
+                onClick={() => onViewModeChange("file")}
+              >
+                <FileText size={13} />
+                <span>File</span>
+              </button>
+              {hasTextPreview && (
+                <button
+                  type="button"
+                  className={`mode-btn ${effectiveMode === "preview" ? "active" : ""}`}
+                  title={
+                    previewKind === "csv"
+                      ? "Interactive table preview"
+                      : previewKind === "mermaid"
+                        ? "Rendered Mermaid diagram"
+                        : previewKind === "svg"
+                          ? "Rendered SVG preview"
+                          : "Rendered Markdown preview"
+                  }
+                  onClick={() => onViewModeChange("preview")}
+                >
+                  {previewKind === "csv" ? (
+                    <Table2 size={13} />
+                  ) : previewKind === "mermaid" ? (
+                    <Workflow size={13} />
+                  ) : previewKind === "svg" ? (
+                    <Image size={13} />
+                  ) : (
+                    <BookOpen size={13} />
+                  )}
+                  <span>Preview</span>
+                </button>
+              )}
+            </div>
+          )}
 
           {effectiveMode !== "file" && effectiveMode !== "preview" && file.hasDiff && (
             <button
@@ -1115,7 +1176,7 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
       )}
 
       <div
-        className="code-scroll"
+        className={`code-scroll ${usesPinnedPreviewPane ? "code-scroll-pane" : ""}`}
         onMouseMove={handleCodeMouseMove}
         onMouseLeave={handleCodeMouseLeave}
         onClick={handleCodeClick}
@@ -1123,12 +1184,42 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
           if (hoverState) setHoverState(null)
         }}
       >
-        {file.binary || file.tooLarge ? (
+        {isRasterImage ? (
+          <ImageViewer
+            file={file}
+            diffTarget={diffTarget}
+            baseRef={baseRef}
+            onLoadAsset={src => onResolveAsset(src)}
+            onLoadImageDiff={onLoadImageDiff}
+          />
+        ) : file.binary || file.tooLarge ? (
           <div className="empty-state">
             <p className="empty-title">{file.message}</p>
           </div>
         ) : effectiveMode === "preview" ? (
-          <MarkdownPreview content={rawMarkdown} onOpenLink={onOpenLink} />
+          previewKind === "markdown" ? (
+            <MarkdownPreview
+              content={rawTextContent}
+              filePath={file.filePath}
+              theme={theme}
+              onResolveAsset={onResolveAsset}
+              onOpenLink={onOpenLink}
+              onNavigateFile={onNavigateFile}
+              onCopy={onNotify}
+            />
+          ) : previewKind === "csv" ? (
+            <CsvPreview content={rawTextContent} filePath={file.filePath} onCopy={onNotify} />
+          ) : previewKind === "mermaid" ? (
+            <MermaidDiagram code={rawTextContent} theme={theme} standalone onCopy={onNotify} />
+          ) : (
+            <ImageViewer
+              file={file}
+              diffTarget={diffTarget}
+              baseRef={baseRef}
+              onLoadAsset={src => onResolveAsset(src)}
+              onLoadImageDiff={onLoadImageDiff}
+            />
+          )
         ) : effectiveMode === "file" ? (
           <div className="code-table file-only-table">
             {file.currentLines.length === 0 ? (

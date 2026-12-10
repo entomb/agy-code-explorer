@@ -122,6 +122,13 @@ function resolveFileSpec(fileName: string): IconSpec {
     case ".md":
     case ".mdx":
       return { color: "#60a5fa", kind: "markdown" }
+    case ".csv":
+      return { color: "#22c55e", badge: "CSV" }
+    case ".tsv":
+      return { color: "#14b8a6", badge: "TSV" }
+    case ".mmd":
+    case ".mermaid":
+      return { color: "#ec4899", badge: "MMD" }
     case ".py":
       return { color: "#3b82f6", badge: "PY" }
     case ".rs":
@@ -185,6 +192,8 @@ function resolveFileSpec(fileName: string): IconSpec {
     case ".jpeg":
     case ".gif":
     case ".webp":
+    case ".avif":
+    case ".bmp":
     case ".ico":
       return { color: "#a855f7", kind: "image" }
     default:

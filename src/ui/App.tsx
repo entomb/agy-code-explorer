@@ -3,6 +3,7 @@ import { App as McpApp, applyDocumentTheme, applyHostStyleVariables } from "@mod
 import { z } from "zod"
 import { FolderGit2, GitBranch, PanelRightClose, PanelRightOpen, RefreshCw, Search } from "lucide-react"
 import type {
+  AssetResult,
   ChangedFile,
   CtrlClickResult,
   DiffTarget,
@@ -10,6 +11,7 @@ import type {
   FileTreeNode,
   FileViewData,
   HoverResult,
+  ImageDiffResult,
   PeekLocation,
   PeekSnippetLine,
   ReferencesResult,
@@ -53,6 +55,9 @@ function applyTheme(theme: string | undefined) {
 export const ReviewWorkbench: React.FC = () => {
   const appRef = useRef<McpApp | null>(null)
   const [connected, setConnected] = useState(false)
+  const [theme, setTheme] = useState<"light" | "dark">(() =>
+    typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
+  )
   const [canSendMessage, setCanSendMessage] = useState(false)
   const [canStageContext, setCanStageContext] = useState(false)
 
@@ -314,6 +319,9 @@ export const ReviewWorkbench: React.FC = () => {
     }
 
     app.onhostcontextchanged = ctx => {
+      if (ctx.theme === "dark" || ctx.theme === "light") {
+        setTheme(ctx.theme)
+      }
       applyTheme(ctx.theme)
       if (ctx.styles?.variables) {
         applyHostStyleVariables(ctx.styles.variables)
@@ -327,7 +335,14 @@ export const ReviewWorkbench: React.FC = () => {
         if (cancelled) return
         setConnected(true)
         const ctx = app.getHostContext()
-        applyTheme(ctx?.theme ?? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"))
+        const resolvedTheme: "light" | "dark" =
+          ctx?.theme === "dark" || ctx?.theme === "light"
+            ? ctx.theme
+            : window.matchMedia("(prefers-color-scheme: dark)").matches
+              ? "dark"
+              : "light"
+        setTheme(resolvedTheme)
+        applyTheme(resolvedTheme)
         if (ctx?.styles?.variables) {
           applyHostStyleVariables(ctx.styles.variables)
         }
@@ -422,6 +437,31 @@ export const ReviewWorkbench: React.FC = () => {
   const handleOpenLink = useCallback((url: string) => {
     void appRef.current?.openLink({ url })
   }, [])
+
+  const handleResolveAsset = useCallback(
+    async (src: string, sourceFilePath?: string): Promise<AssetResult> => {
+      if (!repo) return { ok: false, error: "No active repository." }
+      return callTool<AssetResult>("review_asset", {
+        repoRoot: repo.repoRoot,
+        src,
+        ...(sourceFilePath ? { sourceFilePath } : {}),
+      })
+    },
+    [callTool, repo]
+  )
+
+  const handleLoadImageDiff = useCallback(
+    async (filePath: string): Promise<ImageDiffResult> => {
+      if (!repo) return { ok: false, oldImage: null, newImage: null, error: "No active repository." }
+      return callTool<ImageDiffResult>("review_image_diff", {
+        repoRoot: repo.repoRoot,
+        filePath,
+        diffTarget,
+        baseRef,
+      })
+    },
+    [baseRef, callTool, diffTarget, repo]
+  )
 
   const canGoBack = navIndex > 0
   const canGoForward = navIndex >= 0 && navIndex < navHistory.length - 1
@@ -946,6 +986,9 @@ export const ReviewWorkbench: React.FC = () => {
             <DiffViewer
               file={fileView}
               loading={loadingFile || (loadingState && !fileView)}
+              theme={theme}
+              diffTarget={diffTarget}
+              baseRef={baseRef}
               viewMode={viewMode}
               onViewModeChange={handleViewModeChange}
               comments={currentFileComments}
@@ -956,6 +999,10 @@ export const ReviewWorkbench: React.FC = () => {
               }}
               onCopyPath={p => void handleCopyPath(p)}
               onOpenLink={handleOpenLink}
+              onNavigateFile={relPath => navigateToLocation(relPath, undefined, true)}
+              onResolveAsset={handleResolveAsset}
+              onLoadImageDiff={handleLoadImageDiff}
+              onNotify={showToast}
               onOpenNativeFile={canSendMessage ? () => void handleOpenNativeFile() : undefined}
               canGoBack={canGoBack}
               canGoForward={canGoForward}
