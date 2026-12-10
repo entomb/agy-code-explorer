@@ -27,13 +27,26 @@ function readPackageVersion() {
   }
 }
 
-const useLocal = fs.existsSync(localServer) && fs.existsSync(localNodeModules)
-const command = useLocal ? process.execPath : process.platform === "win32" ? "npx.cmd" : "npx"
-const args = useLocal
-  ? [localServer, ...passthroughArgs]
-  : ["-y", `agy-code-explorer@${readPackageVersion()}`, ...passthroughArgs]
+function resolveNpxInvocation(npxArgs) {
+  if (process.platform !== "win32") {
+    return { command: "npx", args: npxArgs, shell: false }
+  }
+  // On Windows Node >= 20.12, spawning `.cmd` directly throws EINVAL (CVE-2024-27980).
+  // Prefer Node's bundled npx-cli.js so we invoke node.exe directly without cmd.exe quoting quirks.
+  const bundledNpxCli = path.join(path.dirname(process.execPath), "node_modules", "npm", "bin", "npx-cli.js")
+  if (fs.existsSync(bundledNpxCli)) {
+    return { command: process.execPath, args: [bundledNpxCli, ...npxArgs], shell: false }
+  }
+  const quotedArgs = npxArgs.map(arg => (/[\s"&|<>^]/.test(arg) ? `"${arg.replace(/"/g, '\\"')}"` : arg))
+  return { command: "npx.cmd", args: quotedArgs, shell: true }
+}
 
-const child = spawn(command, args, { stdio: "inherit" })
+const useLocal = fs.existsSync(localServer) && fs.existsSync(localNodeModules)
+const invocation = useLocal
+  ? { command: process.execPath, args: [localServer, ...passthroughArgs], shell: false }
+  : resolveNpxInvocation(["-y", `agy-code-explorer@${readPackageVersion()}`, ...passthroughArgs])
+
+const child = spawn(invocation.command, invocation.args, { stdio: "inherit", shell: invocation.shell })
 child.on("exit", (code, signal) => {
   if (signal) {
     process.kill(process.pid, signal)
