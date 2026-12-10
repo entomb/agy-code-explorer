@@ -241,16 +241,19 @@ export class TsIntelService {
     }
 
     const baseDir = tsconfigPath ? path.dirname(tsconfigPath) : path.resolve(repoRoot)
-    const compilerOptions: ts.CompilerOptions = parsed?.options ?? {
-      allowJs: true,
-      checkJs: false,
-      jsx: tsMod.JsxEmit.ReactJSX,
-      target: tsMod.ScriptTarget.ES2022,
-      module: tsMod.ModuleKind.ESNext,
-      moduleResolution: tsMod.ModuleResolutionKind.Bundler,
-      esModuleInterop: true,
-      skipLibCheck: true,
-    }
+    // Always enable allowJs for read-only IntelliSense so .js/.mjs/.cjs scripts outside tsconfig include still resolve.
+    const compilerOptions: ts.CompilerOptions = parsed?.options
+      ? { ...parsed.options, allowJs: true }
+      : {
+          allowJs: true,
+          checkJs: false,
+          jsx: tsMod.JsxEmit.ReactJSX,
+          target: tsMod.ScriptTarget.ES2022,
+          module: tsMod.ModuleKind.ESNext,
+          moduleResolution: tsMod.ModuleResolutionKind.Bundler,
+          esModuleInterop: true,
+          skipLibCheck: true,
+        }
 
     const initialFiles = new Set<string>((parsed?.fileNames ?? []).map(f => path.resolve(f)))
     initialFiles.add(path.resolve(absFile))

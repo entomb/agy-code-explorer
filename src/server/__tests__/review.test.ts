@@ -286,6 +286,11 @@ describe("TsIntelService (monorepo tsconfig, hover, Ctrl+click, external peek)",
         "export interface ExternalConfig {\n  timeoutMs: number;\n}\n"
       )
 
+      await fs.mkdir(path.join(tmpDir, "packages/web/scripts"), { recursive: true })
+      await fs.writeFile(
+        path.join(tmpDir, "packages/web/scripts/helper.mjs"),
+        "function buildTag(name) {\n  return `tag:${name}`;\n}\nexport const out = buildTag('ok');\n"
+      )
       await fs.writeFile(path.join(tmpDir, "packages/web/src/styles.css"), "body { color: red; }\n")
       await fs.writeFile(
         path.join(tmpDir, "packages/web/src/util.ts"),
@@ -351,6 +356,17 @@ describe("TsIntelService (monorepo tsconfig, hover, Ctrl+click, external peek)",
         expect(extImportPeek.locations[0]?.isExternal).toBe(true)
         expect(extImportPeek.locations[0]?.displayPath).toContain("node_modules/fake-lib/index.d.ts")
       }
+
+      // 8. JS/MJS file outside tsconfig `include` (without allowJs) still resolves hover and Ctrl+click
+      const mjsHover = await intel.getHover(tmpDir, "packages/web/scripts/helper.mjs", 4, 21)
+      expect(mjsHover.found).toBe(true)
+      expect(mjsHover.displayText).toContain("buildTag")
+
+      const mjsNav = await intel.ctrlClick(tmpDir, "packages/web/scripts/helper.mjs", 4, 21)
+      expect(mjsNav).toMatchObject({
+        kind: "navigate",
+        target: { filePath: "packages/web/scripts/helper.mjs", line: 1 },
+      })
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true })
     }
