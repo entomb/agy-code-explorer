@@ -6,6 +6,16 @@ Interactive **Code Explorer** plugin for Google Antigravity—bringing a reposit
 [![CI](https://img.shields.io/github/actions/workflow/status/entomb/agy-code-explorer/ci.yml?branch=main)](https://github.com/entomb/agy-code-explorer/actions)
 [![npm version](https://img.shields.io/npm/v/agy-code-explorer)](https://www.npmjs.com/package/agy-code-explorer)
 
+## Screenshots
+
+### Multi-Line Review Comments & Repository Tree
+
+![Code Explorer file tree and multi-line review comment composer](screenshots/inline-review-comments.jpg)
+
+### Shiki Diff Viewer & Changed Files
+
+![Code Explorer unified diff view and changed files sidebar](screenshots/diff-viewer.jpg)
+
 ## Why
 
 Reviewing multi-file agent changes or navigating an unfamiliar codebase inside chat is slow without an IDE-grade code surface. **Code Explorer** runs locally as an Antigravity MCP App in the right side pane (`aux_pane`) and full-page left sidebar (`global`). Browsing files, switching diff targets, checking TypeScript types, and searching across files all run locally with zero model token overhead until you submit your review batch.
