@@ -1,10 +1,36 @@
 # agy-code-explorer
 
-Interactive **Code Explorer** plugin for Google Antigravity—bringing a repository file tree, Shiki diff viewer, TypeScript IntelliSense, `ripgrep` global search, Markdown preview, and multi-line review comment batching directly inside Antigravity's side pane and sidebar.
+Interactive **Code Explorer** plugin for the **Google Antigravity Desktop App**—bringing a repository file tree, Shiki diff viewer, TypeScript IntelliSense, `ripgrep` global search, Markdown preview, and multi-line review comment batching directly inside Antigravity's side pane and sidebar.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/entomb/agy-code-explorer/ci.yml?branch=main)](https://github.com/entomb/agy-code-explorer/actions)
 [![npm version](https://img.shields.io/npm/v/agy-code-explorer)](https://www.npmjs.com/package/agy-code-explorer)
+
+## Quick Install
+
+Code Explorer is a **Desktop App** plugin (it renders an interactive MCP App UI in Antigravity's side pane and sidebar). Both the Desktop App and `agy` CLI load plugins from the same local directory (`~/.gemini/config/plugins/` on macOS/Linux, `%USERPROFILE%\.gemini\config\plugins\` on Windows).
+
+**With Antigravity CLI:**
+
+```bash
+agy plugin install https://github.com/entomb/agy-code-explorer
+```
+
+**Or without the CLI (clone directly into the Desktop App plugins folder):**
+
+```bash
+# macOS / Linux / WSL
+git clone https://github.com/entomb/agy-code-explorer ~/.gemini/config/plugins/agy-code-explorer
+```
+
+```powershell
+# Windows (PowerShell)
+git clone https://github.com/entomb/agy-code-explorer "$env:USERPROFILE\.gemini\config\plugins\agy-code-explorer"
+```
+
+> **Windows + WSL2 note:** Run the install command in the **same environment** that hosts your Antigravity Desktop App. If your Desktop App runs natively on Windows, run it in **PowerShell** (running inside WSL writes to Linux `~/.gemini/config/plugins/`, not Windows). If your Desktop App runs against a WSL environment, run it inside **WSL**.
+
+Once installed, open **Code Explorer** from Antigravity's right side pane (`+`), the left sidebar, or ask `"Open Code Explorer"` in chat. Requires Node.js `>= 20` and Git.
 
 ## Screenshots
 
@@ -53,19 +79,13 @@ Reviewing multi-file agent changes or navigating an unfamiliar codebase inside c
 - **Batched multi-line review comments**: Click, drag, or Shift-click line numbers to comment on single lines or multi-line blocks (with one-click `suggestion` snippets). Send everything at once via **Submit Review** or attach a review pill to Antigravity's chatbox via **Stage in Chatbox**.
 - **OS file actions**: Open files in the default app, reveal files/folders in Explorer/Finder/File Manager, or open the Windows/WSL2 **Open With...** dialog.
 
-## Installation
+## Usage & Requirements
 
 ### Requirements
 
-- Google Antigravity (App or CLI)
+- Google Antigravity Desktop App (the `agy` CLI is optional and only used for installing/managing the plugin)
 - Node.js `>= 20` and Git
 - Optional: `ripgrep` (`rg`) for fastest global search (falls back to `git grep`)
-
-### Install from GitHub
-
-```bash
-agy plugin install github:entomb/agy-code-explorer
-```
 
 ### Open in Antigravity
 
