@@ -1,0 +1,84 @@
+{
+  "name": "agy-code-explorer",
+  "version": "0.1.0",
+  "description": "Interactive code explorer, Shiki diff viewer, TypeScript IntelliSense, ripgrep search, Markdown preview, and multi-line review comment plugin for Google Antigravity.",
+  "keywords": [
+    "antigravity",
+    "antigravity-plugin",
+    "code-explorer",
+    "code-review",
+    "diff-viewer",
+    "mcp",
+    "mcp-app",
+    "ripgrep",
+    "shiki",
+    "typescript"
+  ],
+  "homepage": "https://github.com/entomb/agy-code-explorer#readme",
+  "bugs": {
+    "url": "https://github.com/entomb/agy-code-explorer/issues"
+  },
+  "license": "MIT",
+  "author": "Jonathan Tavares <jonathan@wearesingular.com>",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/entomb/agy-code-explorer.git"
+  },
+  "bin": {
+    "agy-code-explorer": "dist/server/server/index.js",
+    "agy-code-explorer-hook": "dist/server/server/turn-hook.js"
+  },
+  "files": [
+    "dist",
+    "scripts/turn-hook.mjs",
+    "plugin.json",
+    "mcp_config.json",
+    "hooks.json",
+    "assets",
+    "skills",
+    "LICENSE",
+    "README.md"
+  ],
+  "type": "module",
+  "scripts": {
+    "dev:ui": "vite",
+    "build:ui": "vite build",
+    "build:server": "tsc -p tsconfig.server.json",
+    "build": "npm run build:ui && npm run build:server",
+    "format": "oxfmt --write .",
+    "format:check": "oxfmt --check .",
+    "lint:oxlint": "oxlint --deny-warnings",
+    "typecheck": "tsc --noEmit",
+    "lint": "npm run lint:oxlint && npm run typecheck",
+    "test": "vitest run",
+    "validate:plugin": "agy plugin validate --strict .",
+    "prepublishOnly": "npm run format:check && npm run lint && npm run test && npm run build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/ext-apps": "^1.0.0",
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "diff": "^8.0.2",
+    "lucide-react": "^0.511.0",
+    "marked": "^17.0.5",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "shiki": "^3.4.0",
+    "typescript": "^5.8.0",
+    "zod": "^3.25.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^4.5.0",
+    "oxfmt": "^0.42.0",
+    "oxlint": "^1.57.0",
+    "tsx": "^4.19.0",
+    "vite": "^6.3.0",
+    "vite-plugin-singlefile": "^2.2.0",
+    "vitest": "^3.1.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
