@@ -1,0 +1,21 @@
+{
+  "name": "agy-code-explorer",
+  "displayName": "Code Explorer",
+  "version": "0.1.0",
+  "description": "Interactive code explorer, Shiki diff viewer, TypeScript IntelliSense, ripgrep global search, Markdown preview, and multi-line review comment workbench inside Antigravity.",
+  "author": {
+    "name": "Jonathan Tavares",
+    "url": "https://github.com/entomb"
+  },
+  "homepage": "https://github.com/entomb/agy-code-explorer",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/entomb/agy-code-explorer.git"
+  },
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Open Code Explorer for the current workspace",
+    "Compare my current branch against main in Code Explorer",
+    "Review changes from the last turn side by side"
+  ]
+}

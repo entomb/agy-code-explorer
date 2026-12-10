@@ -1,0 +1,11 @@
+{
+  "agy-code-explorer-turn-baseline": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./scripts/turn-hook.mjs",
+        "timeout": 5
+      }
+    ]
+  }
+}

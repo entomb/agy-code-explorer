@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "explorer": {
+      "command": "npx",
+      "args": ["-y", "agy-code-explorer@0.1.0", "--data-dir=${PLUGIN_DATA}"]
+    }
+  }
+}
