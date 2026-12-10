@@ -1,6 +1,6 @@
 # agy-code-explorer
 
-Interactive code explorer, Shiki diff viewer, TypeScript IntelliSense navigator, ripgrep global search, Markdown previewer, and multi-line review comment workbench for Google Antigravity.
+Interactive **Code Explorer** plugin for Google Antigravity—bringing a repository file tree, Shiki diff viewer, TypeScript IntelliSense, `ripgrep` global search, Markdown preview, and multi-line review comment batching directly inside Antigravity's side pane and sidebar.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/entomb/agy-code-explorer/ci.yml?branch=main)](https://github.com/entomb/agy-code-explorer/actions)
@@ -8,26 +8,25 @@ Interactive code explorer, Shiki diff viewer, TypeScript IntelliSense navigator,
 
 ## Why
 
-Antigravity ships strong agent workflows, but inspecting multi-file diffs, navigating a full repository tree, checking TypeScript types, searching across files, and batching multi-line review feedback all benefit from a dedicated IDE-grade panel inside the app. `agy-code-explorer` runs as a local MCP App plugin in Antigravity's right auxiliary pane (`aux_pane`) and full-page sidebar (`global`), keeping file browsing and diffing off the model context window until you choose to submit a review.
+Reviewing multi-file agent changes or navigating an unfamiliar codebase inside chat is slow without an IDE-grade code surface. **Code Explorer** runs locally as an Antigravity MCP App in the right side pane (`aux_pane`) and full-page left sidebar (`global`). Browsing files, switching diff targets, checking TypeScript types, and searching across files all run locally with zero model token overhead until you submit your review batch.
 
 ## Features
 
-- **Repository tree & diff explorer**: Nested folder tree on the right with **All Files** and **Changed** tabs (auto-defaults to All Files when there are zero changes), compact single-child folder chains, collapse/expand all, `.gitignore` toggle, faded dotfiles/ignored files, and VS Code-style file and folder icons.
-- **Flexible Git diff targets**: Compare **Uncommitted (vs HEAD)**, **Last Turn** (powered by a non-destructive `PreInvocation` git tree snapshot hook), **Branch vs Base (PR diff)**, **Local vs Remote (upstream)**, **Last Commit (`HEAD~1..HEAD`)**, or any branch/tag/commit ref.
-- **Shiki syntax highlighting & view modes**: Server-side dual-theme Shiki highlighting (200+ languages, auto-synced with Antigravity light/dark themes) with **Split** (side-by-side), **Unified**, **File** (current file only), and sanitized GFM **Preview** (on `.md`/`.mdx` files), plus intra-line word-diff highlights and expandable folded hunks.
-- **TypeScript IntelliSense**: Direct TypeScript Language Service (`ts.createLanguageService`) with monorepo `tsconfig.json` and solution-style project reference discovery. Supports hover type/JSDoc tooltips, `Ctrl/Cmd+Click` go-to-definition (including `'./import'` and `'./styles.css'` paths), read-only `node_modules` Peek previews, `Alt+Click` / declaration `Ctrl+Click` Peek References (±8-line Shiki context), and Back/Forward navigation (`Mouse Back/Forward`, `Ctrl+[`/`Ctrl+]`, `Alt+Left`/`Alt+Right`).
-- **Global & in-file search**: `Ctrl+Shift+F` opens a `ripgrep`-backed (`git grep` fallback) Search Peek modal with `Aa` / `ab` / `.*` toggles and live ±8-line Shiki previews; `Ctrl+F` opens a floating in-file find bar. Both pre-fill single-line text selections.
-- **Multi-line review batching**: Click or drag/Shift-click across line numbers to attach single-line or block comments (with one-click `suggestion` blocks), persisted under `${PLUGIN_DATA}`. Send everything at once via **Submit Review** (`sendMessage`) or attach a pill to Antigravity's chatbox via **Stage in Chatbox** (`updateModelContext`).
-- **Cross-platform external file actions**: Open files in the default app, reveal locations in Explorer/Finder/File Manager, or trigger the Windows/WSL2 **Open With...** dialog directly from the file header or tree rows.
+- **Nested repository tree**: Right-hand sidebar with **All Files** and **Changed** tabs (defaults to All Files when there are no changes), compact single-child folder chains, collapse/expand all, `.gitignore` toggle, faded dotfiles/ignored files, and VS Code-style file and folder icons.
+- **Git diff targets**: Compare **Uncommitted (vs HEAD)**, **Last Turn** (changes since your latest chat turn started), **Branch vs Base (PR diff)**, **Local vs Remote (upstream)**, **Last Commit (`HEAD~1..HEAD`)**, or any custom branch/tag/commit ref.
+- **Shiki viewer & Markdown preview**: Dual light/dark Shiki syntax highlighting (200+ languages, synced live to Antigravity's theme) with **Split**, **Unified**, **File**, and rendered GFM **Preview** (on `.md`/`.mdx` files), intra-line word-diff highlights, and expandable folded hunks.
+- **TypeScript IntelliSense**: Hover tooltips with highlighted type signatures and JSDoc, `Ctrl/Cmd+Click` go-to-definition (including `'./import'` and asset paths), read-only `node_modules` Peek previews, `Alt+Click` / declaration `Ctrl+Click` Peek References (±8-line Shiki previews), monorepo `tsconfig.json` discovery, and Back/Forward history.
+- **Global & in-file search**: `Ctrl+Shift+F` opens a `ripgrep`-backed Search Peek modal (`Aa` / `ab` / `.*`) with live ±8-line Shiki previews; `Ctrl+F` opens a floating in-file find bar. Both pre-fill selected text.
+- **Batched multi-line review comments**: Click, drag, or Shift-click line numbers to comment on single lines or multi-line blocks (with one-click `suggestion` snippets). Send everything at once via **Submit Review** or attach a review pill to Antigravity's chatbox via **Stage in Chatbox**.
+- **OS file actions**: Open files in the default app, reveal files/folders in Explorer/Finder/File Manager, or open the Windows/WSL2 **Open With...** dialog.
 
 ## Installation
 
 ### Requirements
 
 - Google Antigravity (App or CLI)
-- Node.js `>= 20`
-- Git
-- Optional: `ripgrep` (`rg`) for fastest global search (falls back automatically to `git grep`)
+- Node.js `>= 20` and Git
+- Optional: `ripgrep` (`rg`) for fastest global search (falls back to `git grep`)
 
 ### Install from GitHub
 
@@ -35,17 +34,11 @@ Antigravity ships strong agent workflows, but inspecting multi-file diffs, navig
 agy plugin install github:entomb/agy-code-explorer
 ```
 
-### Local development install
+### Open in Antigravity
 
-```bash
-git clone https://github.com/entomb/agy-code-explorer.git
-cd agy-code-explorer
-npm ci
-npm run build
-agy plugin install .
-```
-
-To point a local Antigravity plugin install directly at your local build instead of `npx`, set `mcp_config.json` to run `node <path-to-repo>/dist/server/server/index.js --data-dir=${PLUGIN_DATA}`.
+- **Side pane**: Click `+` in Antigravity's right auxiliary pane and select **Code Explorer**.
+- **Full page**: Select **Code Explorer** in the left sidebar for wide side-by-side diffs.
+- **From chat**: Ask `"Open Code Explorer"` (the bundled `code-explorer` skill automatically passes your active workspace path and requested diff target).
 
 ## Keyboard Shortcuts
 
@@ -60,21 +53,9 @@ To point a local Antigravity plugin install directly at your local build instead
 | `Click` / `Drag` / `Shift+Click` line numbers | Comment on a line or multi-line block                                            |
 | `Ctrl+Enter` / `Cmd+Enter`                    | Save active comment                                                              |
 
-## Architecture
+## Contributing
 
-- **MCP Server (`src/server/`)**: Runs locally over stdio using `@modelcontextprotocol/sdk`. Serves the single-file UI resource (`ui://code-explorer/app.html`) and exposes `open_review` plus app-only tools (`visibility: ["app"]`) for git diffs, Shiki tokenization, TypeScript IntelliSense, ripgrep search, OS file launching, and comment persistence.
-- **UI Bundle (`src/ui/`)**: React + TypeScript + `@modelcontextprotocol/ext-apps`, bundled into a single CSP-safe HTML file via Vite and `vite-plugin-singlefile`.
-- **Turn Baseline Hook (`scripts/turn-hook.mjs`)**: Zero-dependency `PreInvocation` hook that captures a non-destructive `git write-tree` snapshot via an isolated temporary `GIT_INDEX_FILE` at `invocationNum === 0` to power the **Last Turn** diff target without modifying `.git/index`.
-
-## Development
-
-```bash
-npm run format:check     # Check formatting with Oxfmt
-npm run lint             # Run Oxlint (--deny-warnings) and TypeScript typecheck
-npm test                 # Run Vitest unit and integration suite
-npm run build            # Build single-file UI HTML and compiled Node MCP server
-npm run validate:plugin  # Validate Antigravity plugin manifest strictly
-```
+See [AGENTS.md](AGENTS.md) for architecture internals, local development setup, linting/testing commands, and plugin packaging details.
 
 ## License
 
