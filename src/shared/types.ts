@@ -141,6 +141,7 @@ export interface DirectoryBrowseResult {
 export interface ReviewInitResult {
   repo: RepoInfo | null
   recentRepos: string[]
+  chatWorkspaces: string[]
   diffTarget: DiffTarget
   baseRef: string
   treeMode: TreeMode

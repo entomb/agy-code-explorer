@@ -13,7 +13,7 @@ import { detectHostOpenCapabilities, openExternalPath } from "./os-open.js"
 import { SearchService } from "./search.js"
 import { ReviewStore } from "./store.js"
 import { TsIntelService } from "./ts-intel.js"
-import { readTurnSnapshot } from "./turn-hook.js"
+import { readChatWorkspaces, readTurnSnapshot } from "./turn-hook.js"
 import type { DiffTarget, ReviewInitResult, TreeMode } from "../shared/types.js"
 
 const APP_URI = "ui://code-explorer/app.html"
@@ -56,6 +56,50 @@ const searchService = new SearchService(highlighter)
 const tsIntel = new TsIntelService(highlighter)
 const store = new ReviewStore(dataDir)
 
+async function detectMcpRootPaths(): Promise<string[]> {
+  try {
+    const caps = server.server.getClientCapabilities()
+    if (!caps?.roots) return []
+    const res = await Promise.race([
+      server.server.listRoots(),
+      new Promise<null>(resolve => setTimeout(() => resolve(null), 1500)),
+    ])
+    if (!res || !Array.isArray(res.roots)) return []
+    const paths: string[] = []
+    for (const root of res.roots) {
+      if (typeof root.uri === "string" && root.uri.startsWith("file://")) {
+        try {
+          paths.push(fileURLToPath(root.uri))
+        } catch {
+          // Ignore malformed file URIs.
+        }
+      }
+    }
+    return paths
+  } catch {
+    return []
+  }
+}
+
+async function detectChatWorkspaceRepos(): Promise<string[]> {
+  const [mcpRoots, hookWorkspaces] = await Promise.all([detectMcpRootPaths(), readChatWorkspaces(dataDir)])
+  const rawCandidates = [...mcpRoots, ...hookWorkspaces]
+  const seen = new Set<string>()
+  const repos: string[] = []
+  for (const candidate of rawCandidates) {
+    try {
+      const info = await git.detectRepo(candidate)
+      if (!seen.has(info.repoRoot)) {
+        seen.add(info.repoRoot)
+        repos.push(info.repoRoot)
+      }
+    } catch {
+      // Ignore non-git or removed folders.
+    }
+  }
+  return repos
+}
+
 async function buildInitPayload(params: {
   repoPath?: string
   diffTarget?: DiffTarget
@@ -68,11 +112,16 @@ async function buildInitPayload(params: {
   const diffTarget: DiffTarget = params.diffTarget ?? "uncommitted"
   const compactFolders = params.compactFolders ?? true
   const respectGitignore = params.respectGitignore ?? true
-  const [recentReposInitial, openCaps] = await Promise.all([store.getRecentRepos(), detectHostOpenCapabilities()])
+  const [recentReposInitial, openCaps, chatWorkspaces] = await Promise.all([
+    store.getRecentRepos(),
+    detectHostOpenCapabilities(),
+    detectChatWorkspaceRepos(),
+  ])
   let recentRepos = recentReposInitial
 
   const candidatePaths: string[] = []
   if (params.repoPath?.trim()) candidatePaths.push(params.repoPath.trim())
+  candidatePaths.push(...chatWorkspaces)
   const savedActive = await store.getActiveRepo()
   if (savedActive) candidatePaths.push(savedActive)
   candidatePaths.push(process.cwd())
@@ -95,6 +144,7 @@ async function buildInitPayload(params: {
     return {
       repo: null,
       recentRepos,
+      chatWorkspaces,
       diffTarget,
       baseRef: params.baseRef ?? "main",
       treeMode: params.treeMode ?? "all",
@@ -132,6 +182,7 @@ async function buildInitPayload(params: {
   return {
     repo,
     recentRepos,
+    chatWorkspaces,
     diffTarget,
     baseRef: effectiveBaseRef,
     treeMode: effectiveTreeMode,

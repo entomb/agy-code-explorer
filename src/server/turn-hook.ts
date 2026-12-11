@@ -15,10 +15,20 @@ export interface TurnSnapshot {
   conversationId?: string
 }
 
+export interface ChatWorkspaceState {
+  workspaces: string[]
+  updatedAt: string
+  conversationId?: string
+}
+
 type SnapshotMap = Record<string, TurnSnapshot>
 
 export function resolveTurnSnapshotFile(dataDir: string): string {
   return path.join(dataDir, "turn-snapshots.json")
+}
+
+export function resolveChatWorkspaceFile(dataDir: string): string {
+  return path.join(dataDir, "chat-workspace.json")
 }
 
 /**
@@ -68,6 +78,34 @@ export async function writeTurnSnapshot(dataDir: string, repoRoot: string, snaps
   await fs.mkdir(path.dirname(filePath), { recursive: true })
   const tmpFile = `${filePath}.${process.pid}.tmp`
   await fs.writeFile(tmpFile, JSON.stringify(current, null, 2), "utf8")
+  await fs.rename(tmpFile, filePath)
+}
+
+export async function readChatWorkspaces(dataDir: string): Promise<string[]> {
+  try {
+    const raw = await fs.readFile(resolveChatWorkspaceFile(dataDir), "utf8")
+    const parsed = JSON.parse(raw) as Partial<ChatWorkspaceState>
+    if (!Array.isArray(parsed.workspaces)) return []
+    return parsed.workspaces.filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+  } catch {
+    return []
+  }
+}
+
+export async function writeChatWorkspaces(
+  dataDir: string,
+  workspaces: string[],
+  conversationId?: string
+): Promise<void> {
+  const filePath = resolveChatWorkspaceFile(dataDir)
+  const payload: ChatWorkspaceState = {
+    workspaces: workspaces.map(w => path.resolve(w)),
+    updatedAt: new Date().toISOString(),
+    ...(conversationId ? { conversationId } : {}),
+  }
+  await fs.mkdir(path.dirname(filePath), { recursive: true })
+  const tmpFile = `${filePath}.${process.pid}.tmp`
+  await fs.writeFile(tmpFile, JSON.stringify(payload, null, 2), "utf8")
   await fs.rename(tmpFile, filePath)
 }
 

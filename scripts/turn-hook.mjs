@@ -59,6 +59,19 @@ async function writeTurnSnapshot(dataDir, repoRoot, snapshot) {
   await fs.rename(tmpFile, filePath)
 }
 
+async function writeChatWorkspaces(dataDir, workspaces, conversationId) {
+  const filePath = path.join(dataDir, "chat-workspace.json")
+  const payload = {
+    workspaces: workspaces.map(w => path.resolve(w)),
+    updatedAt: new Date().toISOString(),
+    ...(conversationId ? { conversationId } : {}),
+  }
+  await fs.mkdir(path.dirname(filePath), { recursive: true })
+  const tmpFile = `${filePath}.${process.pid}.tmp`
+  await fs.writeFile(tmpFile, JSON.stringify(payload, null, 2), "utf8")
+  await fs.rename(tmpFile, filePath)
+}
+
 async function main() {
   let raw = ""
   for await (const chunk of process.stdin) {
@@ -69,12 +82,6 @@ async function main() {
   try {
     input = JSON.parse(raw)
   } catch {
-    process.stdout.write("{}")
-    return
-  }
-
-  // Only snapshot once at the start of a new user turn.
-  if (input.invocationNum !== 0) {
     process.stdout.write("{}")
     return
   }
@@ -93,10 +100,29 @@ async function main() {
   }
 
   const seenRoots = new Set()
+  const detectedRoots = []
   for (const dir of candidates) {
     const root = await detectGitRoot(dir)
     if (!root || seenRoots.has(root)) continue
     seenRoots.add(root)
+    detectedRoots.push(root)
+  }
+
+  if (detectedRoots.length > 0) {
+    try {
+      await writeChatWorkspaces(dataDir, detectedRoots, input.conversationId)
+    } catch {
+      // Fail open so hook errors never block model invocations.
+    }
+  }
+
+  // Only snapshot working tree once at the start of a new user turn.
+  if (input.invocationNum !== 0) {
+    process.stdout.write("{}")
+    return
+  }
+
+  for (const root of detectedRoots) {
     try {
       const treeSha = await captureWorkingTreeSnapshot(root)
       await writeTurnSnapshot(dataDir, root, {
