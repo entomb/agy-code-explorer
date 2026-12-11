@@ -8,6 +8,7 @@
  */
 import { spawn } from "node:child_process"
 import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -46,7 +47,13 @@ const invocation = useLocal
   ? { command: process.execPath, args: [localServer, ...passthroughArgs], shell: false }
   : resolveNpxInvocation(["-y", `agy-code-explorer@${readPackageVersion()}`, ...passthroughArgs])
 
-const child = spawn(invocation.command, invocation.args, { stdio: "inherit", shell: invocation.shell })
+// npx resolves to the local project when cwd's package.json matches the requested name@version,
+// which is the case inside a GitHub-installed plugin checkout. Run from a neutral cwd instead.
+const child = spawn(invocation.command, invocation.args, {
+  stdio: "inherit",
+  shell: invocation.shell,
+  cwd: useLocal ? undefined : os.tmpdir(),
+})
 child.on("exit", (code, signal) => {
   if (signal) {
     process.kill(process.pid, signal)
