@@ -307,7 +307,7 @@ export const ReviewWorkbench: React.FC = () => {
 
   // Connect to Antigravity MCP Apps host strictly once on mount; reconnecting breaks the host bridge.
   useEffect(() => {
-    const app = new McpApp({ name: "Code Explorer", version: "0.2.0" }, {})
+    const app = new McpApp({ name: "Code Explorer", version: "0.2.1" }, {})
     appRef.current = app
 
     app.ontoolinput = () => {

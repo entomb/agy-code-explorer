@@ -1,7 +1,7 @@
 {
   "name": "agy-code-explorer",
   "displayName": "Code Explorer",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Interactive code explorer, Shiki diff viewer, TypeScript IntelliSense, ripgrep global search, Markdown preview, and multi-line review comment workbench inside Antigravity.",
   "author": {
     "name": "Jonathan Tavares",

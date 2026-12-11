@@ -1,6 +1,6 @@
 {
   "name": "agy-code-explorer",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Interactive code explorer, Shiki diff viewer, TypeScript IntelliSense, ripgrep search, Markdown preview, and multi-line review comment plugin for Google Antigravity.",
   "keywords": [
     "agy",
