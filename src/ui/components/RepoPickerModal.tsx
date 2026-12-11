@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react"
 import type { FormEvent } from "react"
-import { ArrowUp, Check, Clock, Folder, FolderGit2, FolderOpen, Home, Search, X } from "lucide-react"
+import { ArrowUp, Check, Clock, Folder, FolderGit2, FolderOpen, Home, MessageSquare, Search, X } from "lucide-react"
 import type { DirectoryBrowseResult } from "../../shared/types.js"
 
 interface RepoPickerModalProps {
   open: boolean
   onClose: () => void
   recentRepos: string[]
+  chatWorkspaces: string[]
   currentRepoRoot: string | null
   onSelectRepo: (repoPath: string) => Promise<void>
   onBrowseDir: (dirPath?: string) => Promise<DirectoryBrowseResult>
@@ -32,6 +33,7 @@ export const RepoPickerModal: React.FC<RepoPickerModalProps> = ({
   open,
   onClose,
   recentRepos,
+  chatWorkspaces,
   currentRepoRoot,
   onSelectRepo,
   onBrowseDir,
@@ -236,8 +238,48 @@ export const RepoPickerModal: React.FC<RepoPickerModalProps> = ({
             </div>
           </div>
 
-          {/* Right pane: full-height Recent repositories */}
+          {/* Right pane: Chat folder (when detected) + Recent repositories */}
           <aside className="repo-recents-pane">
+            {chatWorkspaces.length > 0 && (
+              <>
+                <div className="repo-recents-header">
+                  <span className="repo-recents-label">
+                    <MessageSquare size={12} />
+                    {chatWorkspaces.length === 1 ? "Open Chat Folder" : "Chat Folders"}
+                  </span>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: "6px", marginBottom: "10px" }}>
+                  {chatWorkspaces.map(repoPath => {
+                    const isActive = repoPath === currentRepoRoot
+                    return (
+                      <button
+                        key={repoPath}
+                        type="button"
+                        disabled={opening}
+                        className={`repo-recent-card ${isActive ? "active" : ""}`}
+                        onClick={() => void pickRepo(repoPath)}
+                      >
+                        <div className="repo-recent-top">
+                          <span className="repo-recent-name">
+                            <FolderGit2 size={13} className="git-folder-icon" />
+                            <span>{repoDisplayName(repoPath)}</span>
+                          </span>
+                          {isActive ? (
+                            <span className="repo-open-badge">Open</span>
+                          ) : (
+                            <span className="git-tag">chat</span>
+                          )}
+                        </div>
+                        <span className="repo-recent-path" title={repoPath}>
+                          {abbreviateHomePath(repoPath, browse?.homePath)}
+                        </span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </>
+            )}
+
             <div className="repo-recents-header">
               <span className="repo-recents-label">
                 <Clock size={12} />

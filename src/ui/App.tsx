@@ -63,6 +63,7 @@ export const ReviewWorkbench: React.FC = () => {
 
   const [repo, setRepo] = useState<RepoInfo | null>(null)
   const [recentRepos, setRecentRepos] = useState<string[]>([])
+  const [chatWorkspaces, setChatWorkspaces] = useState<string[]>([])
   const [diffTarget, setDiffTarget] = useState<DiffTarget>("uncommitted")
   const [baseRef, setBaseRef] = useState("main")
   const [treeMode, setTreeMode] = useState<TreeMode>("changed")
@@ -213,6 +214,7 @@ export const ReviewWorkbench: React.FC = () => {
     (payload: ReviewInitResult, preserveSelection?: string | null) => {
       setRepo(payload.repo)
       setRecentRepos(payload.recentRepos ?? [])
+      setChatWorkspaces(payload.chatWorkspaces ?? [])
       setDiffTarget(payload.diffTarget)
       setBaseRef(payload.baseRef)
       setTreeMode(payload.treeMode)
@@ -1090,6 +1092,7 @@ export const ReviewWorkbench: React.FC = () => {
         open={repoPickerOpen}
         onClose={() => setRepoPickerOpen(false)}
         recentRepos={recentRepos}
+        chatWorkspaces={chatWorkspaces}
         currentRepoRoot={repo?.repoRoot ?? null}
         onSelectRepo={async repoPath => {
           setNavHistory([])

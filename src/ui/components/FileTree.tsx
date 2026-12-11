@@ -93,12 +93,18 @@ export const FileTree: React.FC<FileTreeProps> = ({
   commentCountByFile,
 }) => {
   const [query, setQuery] = useState("")
-  // Empty set means every folder starts collapsed when opening a repo or switching tree modes.
-  const [expandedDirs, setExpandedDirs] = useState<Set<string>>(() => new Set())
+  // Changes panel starts expanded by default; Files panel starts collapsed by default.
+  const [expandedDirs, setExpandedDirs] = useState<Set<string>>(() =>
+    treeMode === "changed" ? new Set(collectDirPaths(tree)) : new Set()
+  )
 
   useEffect(() => {
-    setExpandedDirs(new Set())
-  }, [repoRoot, treeMode])
+    if (treeMode === "changed") {
+      setExpandedDirs(new Set(collectDirPaths(tree)))
+    } else {
+      setExpandedDirs(new Set())
+    }
+  }, [repoRoot, treeMode, tree])
 
   const visibleTree = useMemo(() => filterTreeNodes(tree, query), [tree, query])
   const allDirPaths = useMemo(() => collectDirPaths(visibleTree), [visibleTree])
