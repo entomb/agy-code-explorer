@@ -9,7 +9,7 @@ import { z } from "zod"
 import { AssetService } from "./assets.js"
 import { GitService } from "./git.js"
 import { HighlighterService } from "./highlight.js"
-import { detectHostOpenCapabilities, openExternalPath } from "./os-open.js"
+import { copyTextToClipboard, detectHostOpenCapabilities, openExternalPath } from "./os-open.js"
 import { SearchService } from "./search.js"
 import { ReviewStore } from "./store.js"
 import { TsIntelService } from "./ts-intel.js"
@@ -204,6 +204,15 @@ const server = new McpServer({
   version: "0.2.2",
 })
 
+const UI_RESOURCE_META = {
+  ui: {
+    prefersBorder: false,
+    permissions: {
+      clipboardWrite: {},
+    },
+  },
+}
+
 server.registerResource(
   "code-explorer-app",
   APP_URI,
@@ -211,11 +220,7 @@ server.registerResource(
     title: "Code Explorer UI",
     description: "Interactive Shiki diff viewer, repository file tree, and multi-line review comment workbench.",
     mimeType: "text/html;profile=mcp-app",
-    _meta: {
-      ui: {
-        prefersBorder: false,
-      },
-    },
+    _meta: UI_RESOURCE_META,
   },
   async () => {
     const htmlPath = resolveUiHtmlPath()
@@ -226,6 +231,7 @@ server.registerResource(
           uri: APP_URI,
           mimeType: "text/html;profile=mcp-app",
           text: html,
+          _meta: UI_RESOURCE_META,
         },
       ],
     }
@@ -313,6 +319,26 @@ server.registerTool(
     const result = await openExternalPath(repoRoot, relPath, action)
     return {
       content: [{ type: "text", text: result.message }],
+      structuredContent: result as unknown as Record<string, unknown>,
+    }
+  }
+)
+
+server.registerTool(
+  "review_copy_clipboard",
+  {
+    title: "Copy Text to Clipboard",
+    description:
+      "App-only fallback tool to write text to the host OS clipboard when iframe clipboard APIs are blocked.",
+    inputSchema: {
+      text: z.string().max(2 * 1024 * 1024),
+    },
+    _meta: APP_ONLY_META,
+  },
+  async ({ text }) => {
+    const result = await copyTextToClipboard(text)
+    return {
+      content: [{ type: "text", text: result.ok ? "ok" : (result.error ?? "failed") }],
       structuredContent: result as unknown as Record<string, unknown>,
     }
   }

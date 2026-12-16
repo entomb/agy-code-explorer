@@ -166,3 +166,135 @@ export async function openExternalPath(
       action === "reveal-location" ? `Opened folder ${path.basename(target)}` : `Opened ${path.basename(absPath)}`,
   }
 }
+
+const CLIPBOARD_TIMEOUT_MS = 5000
+
+const POWERSHELL_SET_CLIPBOARD_CMD =
+  "[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false); $t = [Console]::In.ReadToEnd(); Set-Clipboard -Value $t"
+
+function isAsciiText(text: string): boolean {
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) > 0x7f) return false
+  }
+  return true
+}
+
+/**
+ * Pipes UTF-8 text into a native clipboard CLI and resolves on process exit.
+ * Stdout/stderr stay ignored so background clipboard holders (xclip, wl-copy)
+ * do not keep inherited pipes open and hang the call.
+ */
+function pipeToClipboardCommand(
+  command: string,
+  args: string[],
+  text: string,
+  env?: NodeJS.ProcessEnv
+): Promise<boolean> {
+  return new Promise(resolve => {
+    let settled = false
+    const finish = (ok: boolean) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve(ok)
+    }
+
+    const child = spawn(command, args, {
+      stdio: ["pipe", "ignore", "ignore"],
+      env: env ?? process.env,
+    })
+
+    const timer = setTimeout(() => {
+      child.kill()
+      finish(false)
+    }, CLIPBOARD_TIMEOUT_MS)
+
+    child.on("error", () => finish(false))
+    child.on("exit", code => finish(code === 0))
+
+    child.stdin.on("error", () => {
+      // Ignore EPIPE if the target binary exits early or is missing.
+    })
+    child.stdin.end(text, "utf8")
+  })
+}
+
+async function copyViaWindowsClipboard(text: string, clipBin: string, psBin: string): Promise<boolean> {
+  // clip.exe is instant for ASCII paths, while PowerShell Set-Clipboard preserves arbitrary UTF-8.
+  if (isAsciiText(text)) {
+    if (await pipeToClipboardCommand(clipBin, [], text)) return true
+    return pipeToClipboardCommand(
+      psBin,
+      ["-NoProfile", "-NonInteractive", "-Command", POWERSHELL_SET_CLIPBOARD_CMD],
+      text
+    )
+  }
+
+  if (
+    await pipeToClipboardCommand(
+      psBin,
+      ["-NoProfile", "-NonInteractive", "-Command", POWERSHELL_SET_CLIPBOARD_CMD],
+      text
+    )
+  ) {
+    return true
+  }
+  return pipeToClipboardCommand(clipBin, [], text)
+}
+
+/**
+ * Writes text directly to the host OS clipboard as a fallback when sandboxed
+ * iframe clipboard APIs are blocked by the host's Permissions Policy.
+ */
+export async function copyTextToClipboard(text: string): Promise<{ ok: boolean; error?: string }> {
+  if (!text) {
+    return { ok: false, error: "Nothing to copy." }
+  }
+
+  const caps = await detectHostOpenCapabilities()
+
+  if (caps.isWsl) {
+    const clipBin = (await fileExists("/mnt/c/Windows/System32/clip.exe"))
+      ? "/mnt/c/Windows/System32/clip.exe"
+      : "clip.exe"
+    const psBin = (await fileExists("/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"))
+      ? "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
+      : "powershell.exe"
+    const ok = await copyViaWindowsClipboard(text, clipBin, psBin)
+    return ok ? { ok: true } : { ok: false, error: "Failed to write to Windows clipboard from WSL." }
+  }
+
+  if (process.platform === "win32") {
+    const ok = await copyViaWindowsClipboard(text, "clip.exe", "powershell.exe")
+    return ok ? { ok: true } : { ok: false, error: "Failed to write to Windows clipboard." }
+  }
+
+  if (process.platform === "darwin") {
+    const ok = await pipeToClipboardCommand("pbcopy", [], text, {
+      ...process.env,
+      LC_CTYPE: "UTF-8",
+    })
+    return ok ? { ok: true } : { ok: false, error: "Failed to write to macOS clipboard via pbcopy." }
+  }
+
+  // Native Linux: prefer Wayland wl-copy when WAYLAND_DISPLAY is active, otherwise X11 tools.
+  const candidates: Array<[string, string[]]> = process.env.WAYLAND_DISPLAY
+    ? [
+        ["wl-copy", []],
+        ["xclip", ["-selection", "clipboard"]],
+        ["xsel", ["--clipboard", "--input"]],
+      ]
+    : [
+        ["xclip", ["-selection", "clipboard"]],
+        ["xsel", ["--clipboard", "--input"]],
+        ["wl-copy", []],
+      ]
+
+  for (const [cmd, args] of candidates) {
+    if (await pipeToClipboardCommand(cmd, args, text)) {
+      return { ok: true }
+    }
+  }
+
+  return { ok: false, error: "No supported OS clipboard utility (wl-copy, xclip, xsel) succeeded." }
+}
