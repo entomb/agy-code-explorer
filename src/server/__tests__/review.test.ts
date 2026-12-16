@@ -6,7 +6,8 @@ import { promisify } from "node:util"
 import { describe, expect, it } from "vitest"
 import { buildNestedFileTree, buildSplitRows, GitService } from "../git.js"
 import { HighlighterService } from "../highlight.js"
-import { openExternalPath } from "../os-open.js"
+import { copyTextToClipboard, openExternalPath } from "../os-open.js"
+import { copyTextWithFallback } from "../../ui/lib/clipboard.js"
 import { SearchService } from "../search.js"
 import { ReviewStore } from "../store.js"
 import { TsIntelService } from "../ts-intel.js"
@@ -78,6 +79,74 @@ describe("openExternalPath security", () => {
     await expect(openExternalPath("/tmp", "../etc/passwd", "open-file")).rejects.toThrow(
       /outside the active repository/i
     )
+  })
+})
+
+describe("clipboard helpers", () => {
+  it("rejects empty text on server clipboard fallback", async () => {
+    await expect(copyTextToClipboard("")).resolves.toEqual({ ok: false, error: "Nothing to copy." })
+  })
+
+  it("falls back to the server tool when browser clipboard APIs are blocked", async () => {
+    const originalNavigator = globalThis.navigator
+    const writeText = async () => {
+      throw new Error("Permissions policy blocked clipboard-write")
+    }
+    Object.defineProperty(globalThis, "navigator", {
+      value: { clipboard: { writeText } },
+      configurable: true,
+    })
+
+    try {
+      const received: string[] = []
+      const ok = await copyTextWithFallback("src/ui/components/FileTree.tsx", async text => {
+        received.push(text)
+        return true
+      })
+      expect(ok).toBe(true)
+      expect(received).toEqual(["src/ui/components/FileTree.tsx"])
+
+      const failed = await copyTextWithFallback("src/ui/App.tsx", async () => {
+        throw new Error("clipboard backend failed")
+      })
+      expect(failed).toBe(false)
+    } finally {
+      Object.defineProperty(globalThis, "navigator", {
+        value: originalNavigator,
+        configurable: true,
+      })
+    }
+  })
+
+  it("uses navigator.clipboard.writeText directly when allowed", async () => {
+    const originalNavigator = globalThis.navigator
+    const browserWritten: string[] = []
+    Object.defineProperty(globalThis, "navigator", {
+      value: {
+        clipboard: {
+          writeText: async (text: string) => {
+            browserWritten.push(text)
+          },
+        },
+      },
+      configurable: true,
+    })
+
+    try {
+      let serverCalled = false
+      const ok = await copyTextWithFallback("README.md", async () => {
+        serverCalled = true
+        return true
+      })
+      expect(ok).toBe(true)
+      expect(browserWritten).toEqual(["README.md"])
+      expect(serverCalled).toBe(false)
+    } finally {
+      Object.defineProperty(globalThis, "navigator", {
+        value: originalNavigator,
+        configurable: true,
+      })
+    }
   })
 })
 
