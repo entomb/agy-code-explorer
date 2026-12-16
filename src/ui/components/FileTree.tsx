@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from "react"
+import React, { useEffect, useMemo, useRef, useState } from "react"
 import {
+  Check,
   ChevronDown,
   ChevronRight,
   ChevronsDownUp,
@@ -29,7 +30,7 @@ interface FileTreeProps {
   selectedFile: string | null
   onSelectFile: (filePath: string) => void
   onRevealPath: (relPath: string) => void
-  onCopyPath: (relPath: string) => void
+  onCopyPath: (relPath: string) => Promise<boolean>
   fileManagerLabel: string
   commentCountByFile: Map<string, number>
 }
@@ -93,10 +94,33 @@ export const FileTree: React.FC<FileTreeProps> = ({
   commentCountByFile,
 }) => {
   const [query, setQuery] = useState("")
+  const [copiedPath, setCopiedPath] = useState<string | null>(null)
+  const copiedTimerRef = useRef<number | null>(null)
   // Changes panel starts expanded by default; Files panel starts collapsed by default.
   const [expandedDirs, setExpandedDirs] = useState<Set<string>>(() =>
     treeMode === "changed" ? new Set(collectDirPaths(tree)) : new Set()
   )
+
+  useEffect(() => {
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current)
+      }
+    }
+  }, [])
+
+  const handleCopyPathClick = async (relPath: string) => {
+    const ok = await onCopyPath(relPath)
+    if (!ok) return
+    setCopiedPath(relPath)
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current)
+    }
+    copiedTimerRef.current = window.setTimeout(() => {
+      setCopiedPath(prev => (prev === relPath ? null : prev))
+      copiedTimerRef.current = null
+    }, 1500)
+  }
 
   useEffect(() => {
     if (treeMode === "changed") {
@@ -161,6 +185,17 @@ export const FileTree: React.FC<FileTreeProps> = ({
               <button
                 type="button"
                 className="icon-btn-tiny"
+                title={copiedPath === node.path ? "Copied relative path" : "Copy relative path"}
+                onClick={e => {
+                  e.stopPropagation()
+                  void handleCopyPathClick(node.path)
+                }}
+              >
+                {copiedPath === node.path ? <Check size={11} /> : <Copy size={11} />}
+              </button>
+              <button
+                type="button"
+                className="icon-btn-tiny"
                 title={`Open folder in ${fileManagerLabel}`}
                 onClick={e => {
                   e.stopPropagation()
@@ -214,13 +249,13 @@ export const FileTree: React.FC<FileTreeProps> = ({
           <button
             type="button"
             className="icon-btn-tiny"
-            title="Copy relative path"
+            title={copiedPath === node.path ? "Copied relative path" : "Copy relative path"}
             onClick={e => {
               e.stopPropagation()
-              onCopyPath(node.path)
+              void handleCopyPathClick(node.path)
             }}
           >
-            <Copy size={11} />
+            {copiedPath === node.path ? <Check size={11} /> : <Copy size={11} />}
           </button>
           <button
             type="button"

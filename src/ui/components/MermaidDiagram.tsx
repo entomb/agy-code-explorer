@@ -6,7 +6,7 @@ interface MermaidDiagramProps {
   code: string
   theme: "light" | "dark"
   standalone?: boolean
-  onCopy?: (message: string) => void
+  onCopyText?: (text: string, label: string) => Promise<boolean>
 }
 
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3]
@@ -21,7 +21,7 @@ function stepZoom(current: number | "fit", delta: number): number {
 }
 
 export const MermaidDiagram: React.FC<MermaidDiagramProps> = React.memo(
-  ({ code, theme, standalone = false, onCopy }) => {
+  ({ code, theme, standalone = false, onCopyText }) => {
     const [svg, setSvg] = useState<string | null>(null)
     const [error, setError] = useState<string | null>(null)
     const [rendering, setRendering] = useState(true)
@@ -59,11 +59,8 @@ export const MermaidDiagram: React.FC<MermaidDiagramProps> = React.memo(
     }, [expanded])
 
     const handleCopy = async (text: string, label: string) => {
-      try {
-        await navigator.clipboard.writeText(text)
-        onCopy?.(label)
-      } catch {
-        // Ignore clipboard denial in restricted frames.
+      if (onCopyText) {
+        await onCopyText(text, label)
       }
     }
 

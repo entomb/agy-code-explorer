@@ -31,6 +31,7 @@ import { PeekModal, type PeekModalState } from "./components/PeekModal.js"
 import { RepoPickerModal } from "./components/RepoPickerModal.js"
 import { ReviewTray } from "./components/ReviewTray.js"
 import { SearchModal, type GlobalSearchOptions } from "./components/SearchModal.js"
+import { copyTextWithFallback } from "./lib/clipboard.js"
 
 interface NavEntry {
   filePath: string
@@ -794,12 +795,28 @@ export const ReviewWorkbench: React.FC = () => {
     showToast("Submitted review to conversation")
   }, [buildReviewText, canStageContext, handleClearComments, showToast, stagedInChat])
 
-  const handleCopyMarkdown = useCallback(async () => {
+  const handleCopyText = useCallback(
+    async (text: string, toastMessage: string): Promise<boolean> => {
+      if (!text) return false
+      const copied = await copyTextWithFallback(text, async value => {
+        const res = await callTool<{ ok: boolean; error?: string }>("review_copy_clipboard", { text: value })
+        return res.ok
+      })
+      if (copied) {
+        showToast(toastMessage)
+      } else {
+        showToast("Unable to access clipboard")
+      }
+      return copied
+    },
+    [callTool, showToast]
+  )
+
+  const handleCopyMarkdown = useCallback(async (): Promise<boolean> => {
     const markdown = buildReviewText()
-    if (!markdown) return
-    await navigator.clipboard.writeText(markdown)
-    showToast("Copied formatted review Markdown")
-  }, [buildReviewText, showToast])
+    if (!markdown) return false
+    return handleCopyText(markdown, "Copied formatted review Markdown")
+  }, [buildReviewText, handleCopyText])
 
   const handleOpenExternal = useCallback(
     async (relPath: string, action: "open-file" | "reveal-location" | "open-with") => {
@@ -819,11 +836,10 @@ export const ReviewWorkbench: React.FC = () => {
   )
 
   const handleCopyPath = useCallback(
-    async (relPath: string) => {
-      await navigator.clipboard.writeText(relPath)
-      showToast(`Copied ${relPath}`)
+    async (relPath: string): Promise<boolean> => {
+      return handleCopyText(relPath, `Copied ${relPath}`)
     },
-    [showToast]
+    [handleCopyText]
   )
 
   const handleOpenNativeFile = useCallback(async () => {
@@ -999,12 +1015,12 @@ export const ReviewWorkbench: React.FC = () => {
               onOpenExternal={action => {
                 if (selectedFile) void handleOpenExternal(selectedFile, action)
               }}
-              onCopyPath={p => void handleCopyPath(p)}
+              onCopyPath={handleCopyPath}
               onOpenLink={handleOpenLink}
               onNavigateFile={relPath => navigateToLocation(relPath, undefined, true)}
               onResolveAsset={handleResolveAsset}
               onLoadImageDiff={handleLoadImageDiff}
-              onNotify={showToast}
+              onCopyText={handleCopyText}
               onOpenNativeFile={canSendMessage ? () => void handleOpenNativeFile() : undefined}
               canGoBack={canGoBack}
               canGoForward={canGoForward}
@@ -1061,7 +1077,7 @@ export const ReviewWorkbench: React.FC = () => {
                   }
                 }}
                 onRevealPath={relPath => void handleOpenExternal(relPath, "reveal-location")}
-                onCopyPath={relPath => void handleCopyPath(relPath)}
+                onCopyPath={handleCopyPath}
                 fileManagerLabel={fileManagerLabel}
                 commentCountByFile={commentCountByFile}
               />

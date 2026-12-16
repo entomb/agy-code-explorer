@@ -12,7 +12,7 @@ interface ReviewTrayProps {
   onStageInChat: () => Promise<void>
   onClearStagedContext: () => Promise<void>
   onSubmitReview: () => Promise<void>
-  onCopyMarkdown: () => Promise<void>
+  onCopyMarkdown: () => Promise<boolean>
   onJumpToComment: (comment: ReviewComment) => void
   onDeleteComment: (id: string) => Promise<void>
   onClearAll: () => Promise<void>
@@ -41,7 +41,8 @@ export const ReviewTray: React.FC<ReviewTrayProps> = ({
   const hasContent = comments.length > 0 || generalNote.trim().length > 0
 
   const handleCopy = async () => {
-    await onCopyMarkdown()
+    const ok = await onCopyMarkdown()
+    if (!ok) return
     setCopied(true)
     setTimeout(() => setCopied(false), 1800)
   }

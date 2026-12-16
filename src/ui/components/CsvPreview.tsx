@@ -5,7 +5,7 @@ import { detectDelimiter, parseDelimitedText, type CsvDelimiter } from "../../sh
 interface CsvPreviewProps {
   content: string
   filePath: string
-  onCopy?: (message: string) => void
+  onCopyText?: (text: string, label: string) => Promise<boolean>
 }
 
 interface IndexedRow {
@@ -37,7 +37,7 @@ function compareCellValues(a: string, b: string): number {
   return ta.localeCompare(tb, undefined, { numeric: true, sensitivity: "base" })
 }
 
-export const CsvPreview: React.FC<CsvPreviewProps> = React.memo(({ content, filePath, onCopy }) => {
+export const CsvPreview: React.FC<CsvPreviewProps> = React.memo(({ content, filePath, onCopyText }) => {
   const [delimiter, setDelimiter] = useState<CsvDelimiter>(() => detectDelimiter(content, filePath))
   const [hasHeader, setHasHeader] = useState(true)
   const [filter, setFilter] = useState("")
@@ -97,11 +97,8 @@ export const CsvPreview: React.FC<CsvPreviewProps> = React.memo(({ content, file
   }
 
   const handleCellClick = (val: string) => {
-    if (!val) return
-    void navigator.clipboard
-      .writeText(val)
-      .then(() => onCopy?.("Copied cell value"))
-      .catch(() => undefined)
+    if (!val || !onCopyText) return
+    void onCopyText(val, "Copied cell value")
   }
 
   if (!content.trim() || parsed.rows.length === 0) {

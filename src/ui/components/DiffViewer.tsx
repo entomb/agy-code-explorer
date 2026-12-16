@@ -85,12 +85,12 @@ interface DiffViewerProps {
   supportsOpenWith: boolean
   fileManagerLabel: string
   onOpenExternal: (action: "open-file" | "reveal-location" | "open-with") => void
-  onCopyPath: (relPath: string) => void
+  onCopyPath: (relPath: string) => Promise<boolean> | void
   onOpenLink?: (url: string) => void
   onNavigateFile?: (relPath: string) => void
   onResolveAsset: (src: string, sourceFilePath?: string) => Promise<AssetResult>
   onLoadImageDiff: (filePath: string) => Promise<ImageDiffResult>
-  onNotify?: (message: string) => void
+  onCopyText?: (text: string, label: string) => Promise<boolean>
   onOpenNativeFile?: () => void
   canGoBack: boolean
   canGoForward: boolean
@@ -198,7 +198,7 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
   onNavigateFile,
   onResolveAsset,
   onLoadImageDiff,
-  onNotify,
+  onCopyText,
   onOpenNativeFile,
   canGoBack,
   canGoForward,
@@ -1084,7 +1084,7 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
                   className="dropdown-item"
                   onClick={() => {
                     setOpenMenuVisible(false)
-                    onCopyPath(file.filePath)
+                    void onCopyPath(file.filePath)
                   }}
                 >
                   <Copy size={13} />
@@ -1205,12 +1205,12 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
               onResolveAsset={onResolveAsset}
               onOpenLink={onOpenLink}
               onNavigateFile={onNavigateFile}
-              onCopy={onNotify}
+              onCopyText={onCopyText}
             />
           ) : previewKind === "csv" ? (
-            <CsvPreview content={rawTextContent} filePath={file.filePath} onCopy={onNotify} />
+            <CsvPreview content={rawTextContent} filePath={file.filePath} onCopyText={onCopyText} />
           ) : previewKind === "mermaid" ? (
-            <MermaidDiagram code={rawTextContent} theme={theme} standalone onCopy={onNotify} />
+            <MermaidDiagram code={rawTextContent} theme={theme} standalone onCopyText={onCopyText} />
           ) : (
             <ImageViewer
               file={file}

@@ -10,7 +10,7 @@ interface MarkdownPreviewProps {
   onResolveAsset: (src: string, sourceFilePath: string) => Promise<AssetResult>
   onOpenLink?: (url: string) => void
   onNavigateFile?: (relPath: string) => void
-  onCopy?: (message: string) => void
+  onCopyText?: (text: string, label: string) => Promise<boolean>
 }
 
 type MarkdownSegment = { kind: "html"; html: string } | { kind: "mermaid"; code: string; index: number }
@@ -202,7 +202,7 @@ const StaticHtmlChunk: React.FC<{ html: string }> = React.memo(({ html }) => (
 ))
 
 export const MarkdownPreview: React.FC<MarkdownPreviewProps> = React.memo(
-  ({ content, filePath, theme, onResolveAsset, onOpenLink, onNavigateFile, onCopy }) => {
+  ({ content, filePath, theme, onResolveAsset, onOpenLink, onNavigateFile, onCopyText }) => {
     const articleRef = useRef<HTMLElement | null>(null)
     const assetCacheRef = useRef<Map<string, AssetResult>>(new Map())
 
@@ -341,7 +341,7 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = React.memo(
           seg.kind === "html" ? (
             <StaticHtmlChunk key={`html-${idx}`} html={seg.html} />
           ) : (
-            <MermaidDiagram key={`mmd-${seg.index}`} code={seg.code} theme={theme} onCopy={onCopy} />
+            <MermaidDiagram key={`mmd-${seg.index}`} code={seg.code} theme={theme} onCopyText={onCopyText} />
           )
         )}
       </article>
