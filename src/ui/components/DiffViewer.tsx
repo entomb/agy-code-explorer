@@ -282,7 +282,9 @@ export const DiffViewer: React.FC<DiffViewerProps> = ({
       : !file?.hasDiff
         ? "file"
         : viewMode === "preview"
-          ? "split"
+          ? file.status === "A" || file.status === "?"
+            ? "unified"
+            : "split"
           : viewMode
 
   // Capture Ctrl+F / Cmd+F for in-file find (pre-filling any single-line text selection).

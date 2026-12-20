@@ -53,6 +53,19 @@ function collectDirPaths(nodes: FileTreeNode[], out: string[] = []): string[] {
   return out
 }
 
+/** Finds the ancestor directory node paths leading to `targetPath` (handles compacted folder chains). */
+function collectAncestorDirPaths(nodes: FileTreeNode[], targetPath: string, trail: string[] = []): string[] | null {
+  for (const node of nodes) {
+    if (node.kind === "file") {
+      if (node.path === targetPath) return trail
+    } else {
+      const found = collectAncestorDirPaths(node.children, targetPath, [...trail, node.path])
+      if (found) return found
+    }
+  }
+  return null
+}
+
 function filterTreeNodes(nodes: FileTreeNode[], query: string): FileTreeNode[] {
   const q = query.trim().toLowerCase()
   if (!q) return nodes
@@ -96,10 +109,18 @@ export const FileTree: React.FC<FileTreeProps> = ({
   const [query, setQuery] = useState("")
   const [copiedPath, setCopiedPath] = useState<string | null>(null)
   const copiedTimerRef = useRef<number | null>(null)
-  // Changes panel starts expanded by default; Files panel starts collapsed by default.
-  const [expandedDirs, setExpandedDirs] = useState<Set<string>>(() =>
-    treeMode === "changed" ? new Set(collectDirPaths(tree)) : new Set()
-  )
+  const treeScrollRef = useRef<HTMLDivElement | null>(null)
+  const revealSelectedOnRenderRef = useRef(false)
+  const prevTreeModeRef = useRef<TreeMode>(treeMode)
+  // Changes panel starts expanded by default; Files panel starts collapsed (with selected file path revealed).
+  const [expandedDirs, setExpandedDirs] = useState<Set<string>>(() => {
+    if (treeMode === "changed") return new Set(collectDirPaths(tree))
+    if (selectedFile) {
+      const ancestors = collectAncestorDirPaths(tree, selectedFile)
+      if (ancestors) return new Set(ancestors)
+    }
+    return new Set()
+  })
 
   useEffect(() => {
     return () => {
@@ -122,13 +143,64 @@ export const FileTree: React.FC<FileTreeProps> = ({
     }, 1500)
   }
 
+  const selectedFileRef = useRef<string | null>(selectedFile)
+
   useEffect(() => {
+    selectedFileRef.current = selectedFile
+  }, [selectedFile])
+
+  useEffect(() => {
+    const modeChangedToAll = prevTreeModeRef.current !== "all" && treeMode === "all"
+    prevTreeModeRef.current = treeMode
+
     if (treeMode === "changed") {
       setExpandedDirs(new Set(collectDirPaths(tree)))
-    } else {
-      setExpandedDirs(new Set())
+      return
     }
+
+    if (modeChangedToAll && selectedFileRef.current) {
+      revealSelectedOnRenderRef.current = true
+    }
+
+    const activeFile = selectedFileRef.current
+    if (activeFile) {
+      const ancestors = collectAncestorDirPaths(tree, activeFile)
+      if (ancestors) {
+        setExpandedDirs(new Set(ancestors))
+        return
+      }
+    }
+
+    setExpandedDirs(new Set())
   }, [repoRoot, treeMode, tree])
+
+  // Expand ancestor folders when a file is selected without collapsing other manually opened folders.
+  useEffect(() => {
+    if (!selectedFile) return
+    const ancestors = collectAncestorDirPaths(tree, selectedFile)
+    if (ancestors && ancestors.length > 0) {
+      setExpandedDirs(prev => {
+        if (ancestors.every(dir => prev.has(dir))) return prev
+        const next = new Set(prev)
+        for (const dir of ancestors) next.add(dir)
+        return next
+      })
+    }
+  }, [selectedFile, tree])
+
+  // Wait until the All Files tree renders before scrolling the revealed file into view.
+  useEffect(() => {
+    if (!revealSelectedOnRenderRef.current || !selectedFile || treeMode !== "all") return
+    const container = treeScrollRef.current
+    if (!container) return
+    const target = Array.from(container.querySelectorAll<HTMLElement>("[data-tree-file]")).find(
+      el => el.dataset.treeFile === selectedFile
+    )
+    if (target) {
+      revealSelectedOnRenderRef.current = false
+      target.scrollIntoView({ block: "center", behavior: "smooth" })
+    }
+  }, [expandedDirs, selectedFile, tree, treeMode])
 
   const visibleTree = useMemo(() => filterTreeNodes(tree, query), [tree, query])
   const allDirPaths = useMemo(() => collectDirPaths(visibleTree), [visibleTree])
@@ -219,7 +291,11 @@ export const FileTree: React.FC<FileTreeProps> = ({
     const statusMeta = node.status ? STATUS_META[node.status] : null
 
     return (
-      <div key={`file:${node.path}`} className={`tree-row-wrap ${isSelected ? "selected" : ""}`}>
+      <div
+        key={`file:${node.path}`}
+        data-tree-file={node.path}
+        className={`tree-row-wrap ${isSelected ? "selected" : ""}`}
+      >
         <button
           type="button"
           className={`tree-row tree-file ${isSelected ? "selected" : ""} ${isDotEntry ? "dot-entry" : ""} ${node.ignored ? "ignored" : ""}`}
@@ -357,7 +433,7 @@ export const FileTree: React.FC<FileTreeProps> = ({
         </div>
       </div>
 
-      <div className="tree-scroll">
+      <div ref={treeScrollRef} className="tree-scroll">
         {visibleTree.length === 0 ? (
           <div className="tree-empty">
             {query

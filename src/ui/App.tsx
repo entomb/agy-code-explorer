@@ -10,6 +10,7 @@ import type {
   DirectoryBrowseResult,
   FileTreeNode,
   FileViewData,
+  GitWorktreeInfo,
   HoverResult,
   ImageDiffResult,
   PeekLocation,
@@ -53,6 +54,62 @@ function applyTheme(theme: string | undefined) {
   document.documentElement.dataset.theme = theme
 }
 
+function isUiDebugEnabled(): boolean {
+  return typeof document !== "undefined" && document.head?.dataset.agyDebug === "1"
+}
+
+function compactObjectForDebug(value: unknown, depth = 0): unknown {
+  if (depth > 4 || value === null || value === undefined || typeof value !== "object") {
+    return value
+  }
+  if (Array.isArray(value)) {
+    return value.length > 20 ? { arrayLength: value.length, sample: value.slice(0, 5) } : value
+  }
+  const src = value as Record<string, unknown>
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(src)) {
+    if (k === "variables" && v && typeof v === "object") {
+      out[k] = { keyCount: Object.keys(v).length }
+    } else if (k === "structuredContent" && v && typeof v === "object") {
+      const sc = v as Record<string, unknown>
+      const repoObj = sc.repo && typeof sc.repo === "object" ? (sc.repo as Record<string, unknown>) : null
+      out[k] = {
+        keys: Object.keys(sc),
+        repoRoot: repoObj?.repoRoot ?? null,
+        chatWorkspaces: sc.chatWorkspaces ?? null,
+        changedCount: Array.isArray(sc.changedFiles) ? sc.changedFiles.length : null,
+        treeMode: sc.treeMode ?? null,
+      }
+    } else {
+      out[k] = compactObjectForDebug(v, depth + 1)
+    }
+  }
+  return out
+}
+
+function summarizeRawHostMessage(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== "object") return null
+  const msg = raw as Record<string, unknown>
+  const method = typeof msg.method === "string" ? msg.method : undefined
+  if (method) {
+    return {
+      method,
+      ...(msg.id !== undefined ? { id: msg.id } : {}),
+      ...(msg.params !== undefined ? { params: compactObjectForDebug(msg.params) } : {}),
+    }
+  }
+  // Capture the raw ui/initialize handshake response before ext-apps Zod schemas strip unknown host keys.
+  const result = msg.result && typeof msg.result === "object" ? (msg.result as Record<string, unknown>) : null
+  if (result && ("hostContext" in result || "hostCapabilities" in result || "hostInfo" in result)) {
+    return {
+      responseTo: "ui/initialize",
+      ...(msg.id !== undefined ? { id: msg.id } : {}),
+      result: compactObjectForDebug(result),
+    }
+  }
+  return null
+}
+
 export const ReviewWorkbench: React.FC = () => {
   const appRef = useRef<McpApp | null>(null)
   const [connected, setConnected] = useState(false)
@@ -65,6 +122,7 @@ export const ReviewWorkbench: React.FC = () => {
   const [repo, setRepo] = useState<RepoInfo | null>(null)
   const [recentRepos, setRecentRepos] = useState<string[]>([])
   const [chatWorkspaces, setChatWorkspaces] = useState<string[]>([])
+  const [worktrees, setWorktrees] = useState<GitWorktreeInfo[]>([])
   const [diffTarget, setDiffTarget] = useState<DiffTarget>("uncommitted")
   const [baseRef, setBaseRef] = useState("main")
   const [treeMode, setTreeMode] = useState<TreeMode>("changed")
@@ -73,6 +131,7 @@ export const ReviewWorkbench: React.FC = () => {
   const [supportsOpenWith, setSupportsOpenWith] = useState(false)
   const [fileManagerLabel, setFileManagerLabel] = useState("File Manager")
   const [viewMode, setViewMode] = useState<ViewMode>("split")
+  const viewModeRef = useRef<ViewMode>("split")
   const lastDiffModeRef = useRef<"split" | "unified">("split")
   const [sidebarOpen, setSidebarOpen] = useState(true)
 
@@ -80,6 +139,7 @@ export const ReviewWorkbench: React.FC = () => {
     if (mode === "split" || mode === "unified") {
       lastDiffModeRef.current = mode
     }
+    viewModeRef.current = mode
     setViewMode(mode)
   }, [])
   const [repoPickerOpen, setRepoPickerOpen] = useState(false)
@@ -199,6 +259,15 @@ export const ReviewWorkbench: React.FC = () => {
           baseRef: ref,
         })
         setFileView(data)
+        // New files have an empty left pane in split view; default them to unified while keeping the user's preferred diff mode for edits.
+        const isNewFile = data.status === "A" || data.status === "?"
+        if (data.hasDiff && viewModeRef.current !== "file" && viewModeRef.current !== "preview") {
+          const nextViewMode: ViewMode = isNewFile ? "unified" : lastDiffModeRef.current
+          if (viewModeRef.current !== nextViewMode) {
+            viewModeRef.current = nextViewMode
+            setViewMode(nextViewMode)
+          }
+        }
         if (opts?.line) {
           setJumpToLine(opts.line)
         }
@@ -216,6 +285,7 @@ export const ReviewWorkbench: React.FC = () => {
       setRepo(payload.repo)
       setRecentRepos(payload.recentRepos ?? [])
       setChatWorkspaces(payload.chatWorkspaces ?? [])
+      setWorktrees(payload.worktrees ?? [])
       setDiffTarget(payload.diffTarget)
       setBaseRef(payload.baseRef)
       setTreeMode(payload.treeMode)
@@ -301,27 +371,160 @@ export const ReviewWorkbench: React.FC = () => {
   )
 
   const applyInitPayloadRef = useRef(applyInitPayload)
+  const refreshStateRef = useRef(refreshState)
+  const repoRootRef = useRef<string | null>(null)
+  const loadingStateRef = useRef(true)
+  const lastAutoRefreshAtRef = useRef(0)
+  const emitUiDebugRef = useRef<(event: string, data?: Record<string, unknown>) => void>(() => {})
 
   useEffect(() => {
     applyInitPayloadRef.current = applyInitPayload
   }, [applyInitPayload])
 
+  useEffect(() => {
+    refreshStateRef.current = refreshState
+  }, [refreshState])
+
+  useEffect(() => {
+    repoRootRef.current = repo?.repoRoot ?? null
+  }, [repo?.repoRoot])
+
+  useEffect(() => {
+    loadingStateRef.current = loadingState
+  }, [loadingState])
+
+  const openRepoPicker = useCallback(() => {
+    emitUiDebugRef.current("ui.repo_picker_open", {
+      repoRoot: repo?.repoRoot ?? null,
+      chatWorkspaces,
+    })
+    setRepoPickerOpen(true)
+    if (!connected) return
+    // Refresh recents, worktrees, and chat sessions on open so parallel chats and new worktrees show up immediately.
+    void callTool<{
+      recentRepos: string[]
+      chatWorkspaces: string[]
+      worktrees: GitWorktreeInfo[]
+    }>("review_picker_context", repo?.repoRoot ? { repoRoot: repo.repoRoot } : {})
+      .then(ctx => {
+        setRecentRepos(ctx.recentRepos ?? [])
+        setChatWorkspaces(ctx.chatWorkspaces ?? [])
+        setWorktrees(ctx.worktrees ?? [])
+      })
+      .catch(() => {})
+  }, [callTool, chatWorkspaces, connected, repo?.repoRoot])
+
+  // Auto-refresh when a cached aux_pane iframe becomes visible again after being hidden in Antigravity's LRU pool.
+  useEffect(() => {
+    if (!connected) return
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== "visible") return
+      if (!repoRootRef.current || loadingStateRef.current) return
+      const now = Date.now()
+      if (now - lastAutoRefreshAtRef.current < 1500) return
+      lastAutoRefreshAtRef.current = now
+      void refreshStateRef.current({ keepSelection: true })
+    }
+    document.addEventListener("visibilitychange", onVisibilityChange)
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange)
+    }
+  }, [connected])
+
   // Connect to Antigravity MCP Apps host strictly once on mount; reconnecting breaks the host bridge.
   useEffect(() => {
+    const debugActive = isUiDebugEnabled()
+    const pendingDebugEvents: Array<{ event: string; data?: Record<string, unknown> }> = []
+    let isConnectedForDebug = false
+
+    const flushDebugEvent = (app: McpApp, event: string, data?: Record<string, unknown>) => {
+      void app
+        .callServerTool({
+          name: "review_debug_log",
+          arguments: { event, ...(data ? { data } : {}) },
+        })
+        .catch(() => {})
+    }
+
+    const emitDebug = (event: string, data?: Record<string, unknown>) => {
+      if (!debugActive) return
+      console.info("[code-explorer:debug]", event, data ?? {})
+      const currentApp = appRef.current
+      if (isConnectedForDebug && currentApp) {
+        flushDebugEvent(currentApp, event, data)
+      } else if (pendingDebugEvents.length < 40) {
+        pendingDebugEvents.push({ event, ...(data ? { data } : {}) })
+      }
+    }
+    emitUiDebugRef.current = emitDebug
+
+    const onRawWindowMessage = (e: MessageEvent) => {
+      const summary = summarizeRawHostMessage(e.data)
+      if (summary) {
+        emitDebug("ui.raw_host_message", { origin: e.origin, ...summary })
+      }
+    }
+    const onVisibilityChange = () => {
+      emitDebug("ui.visibilitychange", {
+        visibilityState: document.visibilityState,
+        repoRoot: repoRootRef.current,
+      })
+    }
+    const onWindowFocus = () => {
+      emitDebug("ui.window_focus", {
+        visibilityState: document.visibilityState,
+        repoRoot: repoRootRef.current,
+      })
+    }
+
+    if (debugActive) {
+      window.addEventListener("message", onRawWindowMessage)
+      document.addEventListener("visibilitychange", onVisibilityChange)
+      window.addEventListener("focus", onWindowFocus)
+      emitDebug("ui.mount", {
+        visibilityState: document.visibilityState,
+        location: {
+          origin: window.location.origin,
+          pathname: window.location.pathname,
+          search: window.location.search,
+          hash: window.location.hash,
+        },
+      })
+    }
+
     const app = new McpApp({ name: "Code Explorer", version: "0.2.2" }, {})
     appRef.current = app
 
-    app.ontoolinput = () => {
+    app.ontoolinput = params => {
+      emitDebug("ui.toolinput", { arguments: params.arguments ?? {} })
       setLoadingState(true)
     }
 
     app.ontoolresult = result => {
+      const sc = result.structuredContent as Partial<ReviewInitResult> | undefined
+      emitDebug("ui.toolresult", {
+        hasStructuredContent: Boolean(result.structuredContent),
+        isError: Boolean(result.isError),
+        repoRoot: sc?.repo?.repoRoot ?? null,
+        chatWorkspaces: sc?.chatWorkspaces ?? null,
+        changedCount: sc?.changedFiles?.length ?? null,
+        treeMode: sc?.treeMode ?? null,
+      })
       if (result.structuredContent) {
         applyInitPayloadRef.current(result.structuredContent as unknown as ReviewInitResult)
+      } else {
+        setLoadingState(false)
       }
     }
 
+    app.ontoolcancelled = params => {
+      emitDebug("ui.toolcancelled", { reason: params.reason ?? null })
+    }
+
     app.onhostcontextchanged = ctx => {
+      emitDebug("ui.hostcontextchanged", {
+        context: compactObjectForDebug(ctx) as Record<string, unknown>,
+      })
       if (ctx.theme === "dark" || ctx.theme === "light") {
         setTheme(ctx.theme)
       }
@@ -352,15 +555,34 @@ export const ReviewWorkbench: React.FC = () => {
         const caps = app.getHostCapabilities()
         setCanSendMessage(Boolean(caps?.message))
         setCanStageContext(Boolean(caps?.updateModelContext))
+
+        if (debugActive) {
+          isConnectedForDebug = true
+          emitDebug("ui.connected", {
+            hostContext: compactObjectForDebug(ctx) as Record<string, unknown>,
+            hostCapabilities: compactObjectForDebug(caps) as Record<string, unknown>,
+          })
+          for (const queued of pendingDebugEvents.splice(0)) {
+            flushDebugEvent(app, queued.event, queued.data)
+          }
+        }
       })
       .catch(err => {
         if (cancelled) return
+        emitDebug("ui.connect_error", {
+          error: err instanceof Error ? err.message : String(err),
+        })
         setLoadingState(false)
         setErrorBanner(err instanceof Error ? err.message : String(err))
       })
 
     return () => {
       cancelled = true
+      if (debugActive) {
+        window.removeEventListener("message", onRawWindowMessage)
+        document.removeEventListener("visibilitychange", onVisibilityChange)
+        window.removeEventListener("focus", onWindowFocus)
+      }
     }
   }, [])
 
@@ -926,7 +1148,14 @@ export const ReviewWorkbench: React.FC = () => {
             type="button"
             className="icon-btn"
             disabled={!repo || loadingState}
-            onClick={() => void refreshState({ keepSelection: true })}
+            onClick={() => {
+              emitUiDebugRef.current("ui.refresh_click", {
+                repoRoot: repo?.repoRoot ?? null,
+                diffTarget,
+                treeMode,
+              })
+              void refreshState({ keepSelection: true })
+            }}
             title="Refresh git status and diff"
           >
             <RefreshCw size={14} className={loadingState ? "spin" : ""} />
@@ -951,7 +1180,7 @@ export const ReviewWorkbench: React.FC = () => {
           <button
             type="button"
             className="repo-btn"
-            onClick={() => setRepoPickerOpen(true)}
+            onClick={openRepoPicker}
             title={repo ? `${repo.repoRoot} — Click to switch repository` : "Select git repository"}
           >
             <FolderGit2 size={14} className="git-folder-icon" />
@@ -995,7 +1224,7 @@ export const ReviewWorkbench: React.FC = () => {
               Browse local changes, inspect full folder trees, switch diff targets, and batch single-line or multi-line
               comments directly into chat.
             </p>
-            <button type="button" className="btn-primary" disabled={!connected} onClick={() => setRepoPickerOpen(true)}>
+            <button type="button" className="btn-primary" disabled={!connected} onClick={openRepoPicker}>
               Open Repository
             </button>
           </div>
@@ -1044,7 +1273,6 @@ export const ReviewWorkbench: React.FC = () => {
                 tree={tree}
                 treeMode={treeMode}
                 onTreeModeChange={mode => {
-                  setTreeMode(mode)
                   void refreshState({ treeMode: mode, keepSelection: true })
                 }}
                 compactFolders={compactFolders}
@@ -1071,6 +1299,7 @@ export const ReviewWorkbench: React.FC = () => {
                 onSelectFile={filePath => {
                   if (repo) {
                     if (treeMode === "changed") {
+                      viewModeRef.current = lastDiffModeRef.current
                       setViewMode(lastDiffModeRef.current)
                     }
                     void loadFile(repo.repoRoot, filePath, diffTarget, baseRef)
@@ -1109,6 +1338,7 @@ export const ReviewWorkbench: React.FC = () => {
         onClose={() => setRepoPickerOpen(false)}
         recentRepos={recentRepos}
         chatWorkspaces={chatWorkspaces}
+        worktrees={worktrees}
         currentRepoRoot={repo?.repoRoot ?? null}
         onSelectRepo={async repoPath => {
           setNavHistory([])

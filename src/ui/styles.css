@@ -1529,6 +1529,7 @@ textarea {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
   border-left: 1px solid var(--border-1);
   background: var(--bg-2);
 }
@@ -1537,8 +1538,48 @@ textarea {
   .repo-recents-pane {
     border-left: none;
     border-top: 1px solid var(--border-1);
-    max-height: 200px;
+    max-height: 240px;
   }
+}
+
+.repo-accordion-section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 0 0 auto;
+  border-bottom: 1px solid var(--border-2);
+}
+
+.repo-accordion-section:last-child {
+  border-bottom: none;
+}
+
+.repo-accordion-section.expanded {
+  flex: 1 1 0;
+}
+
+.repo-accordion-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.repo-accordion-toggle:hover {
+  background: var(--bg-3);
+}
+
+.repo-accordion-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  border-top: 1px solid var(--border-2);
 }
 
 .repo-recents-header {
