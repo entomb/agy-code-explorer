@@ -1,17 +1,24 @@
 import fs from "node:fs/promises"
 import os from "node:os"
 import path from "node:path"
-import { execFile } from "node:child_process"
+import { execFile, spawn } from "node:child_process"
 import { promisify } from "node:util"
 import { describe, expect, it } from "vitest"
-import { buildNestedFileTree, buildSplitRows, GitService } from "../git.js"
+import { buildNestedFileTree, buildSplitRows, GitService, parseWorktreeListPorcelain } from "../git.js"
+import { DebugLogger } from "../debug.js"
 import { HighlighterService } from "../highlight.js"
 import { copyTextToClipboard, openExternalPath } from "../os-open.js"
 import { copyTextWithFallback } from "../../ui/lib/clipboard.js"
 import { SearchService } from "../search.js"
 import { ReviewStore } from "../store.js"
 import { TsIntelService } from "../ts-intel.js"
-import { captureWorkingTreeSnapshot, writeTurnSnapshot } from "../turn-hook.js"
+import {
+  captureWorkingTreeSnapshot,
+  listChatSessionWorkspaces,
+  readConversationWorkspaceState,
+  sanitizeConversationId,
+  writeTurnSnapshot,
+} from "../turn-hook.js"
 import { formatReviewMarkdown } from "../../shared/format.js"
 import type { ChangedFile } from "../../shared/types.js"
 
@@ -490,5 +497,214 @@ describe("SearchService (ripgrep global search & preview)", () => {
     } finally {
       await fs.rm(tmpDir, { recursive: true, force: true })
     }
+  })
+})
+
+describe("DebugLogger (opt-in diagnostics)", () => {
+  it("stays disabled by default and writes JSONL when debug.enabled or env var is active", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "agy-debug-test-"))
+    const prevEnv = process.env.AGY_CODE_EXPLORER_DEBUG
+    delete process.env.AGY_CODE_EXPLORER_DEBUG
+
+    try {
+      const logger = new DebugLogger(tmpDir)
+      expect(logger.isEnabled()).toBe(false)
+      await logger.write("server", "should.not.write", { a: 1 })
+      await expect(fs.access(logger.getLogPath())).rejects.toThrow()
+
+      // Enable via flag file
+      await fs.writeFile(path.join(tmpDir, "debug.enabled"), "", "utf8")
+      expect(logger.isEnabled()).toBe(true)
+      await logger.write("server", "tool.open_review", { chosenRepoRoot: "/repo" })
+      await logger.write("ui", "ui.visibilitychange", { visibilityState: "visible" })
+
+      const raw = await fs.readFile(logger.getLogPath(), "utf8")
+      const lines = raw
+        .trim()
+        .split("\n")
+        .map(line => JSON.parse(line) as { source: string; event: string; data?: Record<string, unknown> })
+      expect(lines).toHaveLength(2)
+      expect(lines[0]).toMatchObject({ source: "server", event: "tool.open_review", data: { chosenRepoRoot: "/repo" } })
+      expect(lines[1]).toMatchObject({ source: "ui", event: "ui.visibilitychange" })
+
+      // Remove flag file, enable via env var
+      await fs.rm(path.join(tmpDir, "debug.enabled"))
+      expect(logger.isEnabled()).toBe(false)
+      process.env.AGY_CODE_EXPLORER_DEBUG = "1"
+      expect(logger.isEnabled()).toBe(true)
+    } finally {
+      if (prevEnv === undefined) {
+        delete process.env.AGY_CODE_EXPLORER_DEBUG
+      } else {
+        process.env.AGY_CODE_EXPLORER_DEBUG = prevEnv
+      }
+      await fs.rm(tmpDir, { recursive: true, force: true })
+    }
+  })
+
+  it("redacts secret env values and skips recursive review_debug_log RPC frames", () => {
+    const envSummary = DebugLogger.collectSafeEnv({
+      PLUGIN_DATA: "/tmp/plugin-data",
+      ANTIGRAVITY_CONVERSATION_ID: "conv-123",
+      ANTIGRAVITY_CSRF_TOKEN: "super-secret-token",
+    })
+    expect(envSummary.values).toEqual({
+      PLUGIN_DATA: "/tmp/plugin-data",
+      ANTIGRAVITY_CONVERSATION_ID: "conv-123",
+    })
+    expect(envSummary.matchingKeys).toEqual(["ANTIGRAVITY_CONVERSATION_ID", "ANTIGRAVITY_CSRF_TOKEN", "PLUGIN_DATA"])
+    expect(JSON.stringify(envSummary)).not.toContain("super-secret-token")
+
+    expect(
+      DebugLogger.summarizeRpcMessage({
+        method: "tools/call",
+        id: 5,
+        params: { name: "review_debug_log", arguments: { event: "x" } },
+      })
+    ).toBeNull()
+
+    expect(
+      DebugLogger.summarizeRpcMessage({
+        method: "tools/call",
+        id: 6,
+        params: { name: "open_review", arguments: {}, _meta: { conversationId: "c1" } },
+      })
+    ).toMatchObject({
+      method: "tools/call",
+      id: 6,
+      toolName: "open_review",
+      meta: { conversationId: "c1" },
+    })
+  })
+})
+
+function runTurnHookScript(payload: Record<string, unknown>, dataDir: string): Promise<string> {
+  const scriptPath = path.resolve(process.cwd(), "scripts", "turn-hook.mjs")
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [scriptPath], {
+      env: { ...process.env, PLUGIN_DATA: dataDir },
+      stdio: ["pipe", "pipe", "pipe"],
+    })
+    let stdout = ""
+    let stderr = ""
+    child.stdout.on("data", chunk => {
+      stdout += String(chunk)
+    })
+    child.stderr.on("data", chunk => {
+      stderr += String(chunk)
+    })
+    child.on("error", reject)
+    child.on("close", code => {
+      if (code === 0) resolve(stdout)
+      else reject(new Error(`turn-hook exited ${code}: ${stderr}`))
+    })
+    child.stdin.end(JSON.stringify(payload))
+  })
+}
+
+describe("Per-conversation workspace tracking & git worktrees", () => {
+  it("isolates parallel chat workspaces via SessionStart/PreInvocation and discovers sibling worktrees", async () => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "agy-worktree-test-"))
+    const dataDir = path.join(tmpDir, "plugin-data")
+    const mainRepo = path.join(tmpDir, "repo-main")
+    const wtDir = path.join(tmpDir, "repo-wt-feat")
+    await fs.mkdir(mainRepo, { recursive: true })
+
+    try {
+      await gitExec(mainRepo, ["init", "-b", "main"])
+      await fs.writeFile(path.join(mainRepo, "README.md"), "# main\n")
+      await gitExec(mainRepo, ["add", "."])
+      await gitExec(mainRepo, ["commit", "-m", "init"])
+      await gitExec(mainRepo, ["worktree", "add", "-b", "feat/parallel", wtDir])
+
+      const git = new GitService()
+      const worktrees = await git.listWorktrees(wtDir)
+      expect(worktrees).toHaveLength(2)
+      const mainWt = worktrees.find(w => w.isMain)
+      const featWt = worktrees.find(w => w.branch === "feat/parallel")
+      expect(mainWt).toMatchObject({ branch: "main", isMain: true, isCurrent: false })
+      expect(featWt).toMatchObject({ branch: "feat/parallel", isMain: false, isCurrent: true })
+
+      // Chat A starts in mainRepo via SessionStart; Chat B runs PreInvocation in wtDir.
+      const outA = await runTurnHookScript(
+        { hookEventName: "SessionStart", conversationId: "chat-a", workspacePaths: [mainRepo] },
+        dataDir
+      )
+      expect(outA.trim()).toBe("{}")
+
+      const outB = await runTurnHookScript(
+        {
+          hookEventName: "PreInvocation",
+          invocationNum: 0,
+          conversationId: "chat-b",
+          workspacePaths: [wtDir],
+        },
+        dataDir
+      )
+      expect(outB.trim()).toBe("{}")
+
+      // Follow-up PreInvocation (invocationNum: 1) for Chat C should exit early without recording.
+      await runTurnHookScript(
+        {
+          hookEventName: "PreInvocation",
+          invocationNum: 1,
+          conversationId: "chat-c-ignored",
+          workspacePaths: [wtDir],
+        },
+        dataDir
+      )
+
+      const stateA = await readConversationWorkspaceState(dataDir, "chat-a")
+      const stateB = await readConversationWorkspaceState(dataDir, "chat-b")
+      const stateC = await readConversationWorkspaceState(dataDir, "chat-c-ignored")
+
+      const realMain = await fs.realpath(mainRepo)
+      const realWt = await fs.realpath(wtDir)
+      expect(stateA?.workspaces).toEqual([realMain])
+      expect(stateB?.workspaces).toEqual([realWt])
+      expect(stateC).toBeNull()
+
+      const sessions = await listChatSessionWorkspaces(dataDir)
+      expect(sessions.map(s => s.conversationId ?? "").toSorted((a, b) => a.localeCompare(b))).toEqual([
+        "chat-a",
+        "chat-b",
+      ])
+      expect(sanitizeConversationId("../evil")).toBeNull()
+      expect(sanitizeConversationId("5b95e8fb-1627-48bb-ac63-bb249fb01021")).toBe(
+        "5b95e8fb-1627-48bb-ac63-bb249fb01021"
+      )
+    } finally {
+      await fs.rm(tmpDir, { recursive: true, force: true })
+    }
+  })
+
+  it("parses git worktree list --porcelain including detached and bare stanzas", () => {
+    const raw = [
+      "worktree /repos/app",
+      "HEAD 1111111",
+      "branch refs/heads/main",
+      "",
+      "worktree /repos/app-wt",
+      "HEAD 2222222",
+      "detached",
+      "",
+      "worktree /repos/bare.git",
+      "bare",
+      "",
+    ].join("\n")
+
+    const parsed = parseWorktreeListPorcelain(raw, "/repos/app-wt")
+    expect(parsed).toEqual([
+      { path: "/repos/app", branch: "main", head: "1111111", isMain: true, isCurrent: false },
+      {
+        path: "/repos/app-wt",
+        branch: null,
+        head: "2222222",
+        isMain: false,
+        isCurrent: true,
+        isDetached: true,
+      },
+      { path: "/repos/bare.git", branch: null, head: "", isMain: false, isCurrent: false, isBare: true },
+    ])
   })
 })
