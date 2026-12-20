@@ -492,7 +492,7 @@ export const ReviewWorkbench: React.FC = () => {
       })
     }
 
-    const app = new McpApp({ name: "Code Explorer", version: "0.2.2" }, {})
+    const app = new McpApp({ name: "Code Explorer", version: "0.2.3" }, {})
     appRef.current = app
 
     app.ontoolinput = params => {

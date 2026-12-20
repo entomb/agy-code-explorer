@@ -323,7 +323,7 @@ async function buildInitPayload(
 
 const server = new McpServer({
   name: "agy-code-explorer",
-  version: "0.2.2",
+  version: "0.2.3",
 })
 
 const UI_RESOURCE_META = {
