@@ -124,6 +124,16 @@ export interface RepoInfo {
   branches: string[]
 }
 
+export interface GitWorktreeInfo {
+  path: string
+  branch: string | null
+  head: string
+  isMain: boolean
+  isCurrent: boolean
+  isBare?: boolean
+  isDetached?: boolean
+}
+
 export interface DirectoryEntry {
   name: string
   path: string
@@ -142,6 +152,7 @@ export interface ReviewInitResult {
   repo: RepoInfo | null
   recentRepos: string[]
   chatWorkspaces: string[]
+  worktrees: GitWorktreeInfo[]
   diffTarget: DiffTarget
   baseRef: string
   treeMode: TreeMode

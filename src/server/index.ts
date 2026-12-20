@@ -5,16 +5,23 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
+import { RootsListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js"
 import { z } from "zod"
 import { AssetService } from "./assets.js"
+import { DebugLogger } from "./debug.js"
 import { GitService } from "./git.js"
 import { HighlighterService } from "./highlight.js"
 import { copyTextToClipboard, detectHostOpenCapabilities, openExternalPath } from "./os-open.js"
 import { SearchService } from "./search.js"
 import { ReviewStore } from "./store.js"
 import { TsIntelService } from "./ts-intel.js"
-import { readChatWorkspaces, readTurnSnapshot } from "./turn-hook.js"
-import type { DiffTarget, ReviewInitResult, TreeMode } from "../shared/types.js"
+import {
+  listChatSessionWorkspaces,
+  readChatWorkspaceState,
+  readConversationWorkspaceState,
+  readTurnSnapshot,
+} from "./turn-hook.js"
+import type { DiffTarget, GitWorktreeInfo, ReviewInitResult, TreeMode } from "../shared/types.js"
 
 const APP_URI = "ui://code-explorer/app.html"
 const SERVER_DIR = path.dirname(fileURLToPath(import.meta.url))
@@ -37,7 +44,7 @@ function parseDataDir(): string {
     if (val) return val
   }
   if (process.env.PLUGIN_DATA) return process.env.PLUGIN_DATA
-  return path.join(os.homedir(), ".gemini", "config", "plugin-data", "agy-code-explorer")
+  return path.join(os.homedir(), ".gemini", "antigravity", "plugin_data", "agy-code-explorer")
 }
 
 function resolveUiHtmlPath(): string {
@@ -49,6 +56,7 @@ function resolveUiHtmlPath(): string {
 }
 
 const dataDir = parseDataDir()
+const debug = new DebugLogger(dataDir)
 const git = new GitService()
 const assets = new AssetService()
 const highlighter = new HighlighterService()
@@ -56,15 +64,28 @@ const searchService = new SearchService(highlighter)
 const tsIntel = new TsIntelService(highlighter)
 const store = new ReviewStore(dataDir)
 
-async function detectMcpRootPaths(): Promise<string[]> {
+interface McpRootsProbe {
+  paths: string[]
+  hasCapability: boolean
+  timedOut?: boolean
+  rawRoots?: Array<{ uri: string; name?: string }>
+  error?: string
+}
+
+async function probeMcpRoots(): Promise<McpRootsProbe> {
   try {
     const caps = server.server.getClientCapabilities()
-    if (!caps?.roots) return []
+    if (!caps?.roots) return { paths: [], hasCapability: false }
     const res = await Promise.race([
       server.server.listRoots(),
-      new Promise<null>(resolve => setTimeout(() => resolve(null), 1500)),
+      new Promise<"TIMEOUT">(resolve => setTimeout(() => resolve("TIMEOUT"), 1500)),
     ])
-    if (!res || !Array.isArray(res.roots)) return []
+    if (res === "TIMEOUT") {
+      return { paths: [], hasCapability: true, timedOut: true }
+    }
+    if (!res || !Array.isArray(res.roots)) {
+      return { paths: [], hasCapability: true, rawRoots: [] }
+    }
     const paths: string[] = []
     for (const root of res.roots) {
       if (typeof root.uri === "string" && root.uri.startsWith("file://")) {
@@ -75,63 +96,119 @@ async function detectMcpRootPaths(): Promise<string[]> {
         }
       }
     }
-    return paths
-  } catch {
-    return []
-  }
-}
-
-async function detectChatWorkspaceRepos(): Promise<string[]> {
-  const [mcpRoots, hookWorkspaces] = await Promise.all([detectMcpRootPaths(), readChatWorkspaces(dataDir)])
-  const rawCandidates = [...mcpRoots, ...hookWorkspaces]
-  const seen = new Set<string>()
-  const repos: string[] = []
-  for (const candidate of rawCandidates) {
-    try {
-      const info = await git.detectRepo(candidate)
-      if (!seen.has(info.repoRoot)) {
-        seen.add(info.repoRoot)
-        repos.push(info.repoRoot)
-      }
-    } catch {
-      // Ignore non-git or removed folders.
+    return { paths, hasCapability: true, rawRoots: res.roots }
+  } catch (err) {
+    return {
+      paths: [],
+      hasCapability: true,
+      error: err instanceof Error ? err.message : String(err),
     }
   }
-  return repos
 }
 
-async function buildInitPayload(params: {
-  repoPath?: string
-  diffTarget?: DiffTarget
-  baseRef?: string
-  treeMode?: TreeMode
-  compactFolders?: boolean
-  respectGitignore?: boolean
-  filePath?: string
-}): Promise<ReviewInitResult> {
+function extractConversationId(meta?: Record<string, unknown>): string | undefined {
+  if (!meta) return undefined
+  const raw = meta["antigravity.google/conversation_id"] ?? meta.conversationId
+  if (typeof raw === "string" && raw.trim()) return raw.trim()
+  return undefined
+}
+
+async function detectChatWorkspaceRepos(conversationId?: string): Promise<{
+  conversationRepos: string[]
+  sessionRepos: string[]
+  mcpProbe: McpRootsProbe
+  conversationState: Awaited<ReturnType<typeof readConversationWorkspaceState>>
+  hookState: Awaited<ReturnType<typeof readChatWorkspaceState>>
+}> {
+  const [mcpProbe, conversationState, hookState, sessionStates] = await Promise.all([
+    probeMcpRoots(),
+    conversationId ? readConversationWorkspaceState(dataDir, conversationId) : Promise.resolve(null),
+    readChatWorkspaceState(dataDir),
+    listChatSessionWorkspaces(dataDir),
+  ])
+
+  const resolveUniqueGitRepos = async (candidates: string[]): Promise<string[]> => {
+    const seen = new Set<string>()
+    const repos: string[] = []
+    for (const candidate of candidates) {
+      try {
+        const info = await git.detectRepo(candidate)
+        if (!seen.has(info.repoRoot)) {
+          seen.add(info.repoRoot)
+          repos.push(info.repoRoot)
+        }
+      } catch {
+        // Ignore non-git or removed folders.
+      }
+    }
+    return repos
+  }
+
+  // Exact match for the calling conversation (from `${PLUGIN_DATA}/chats/<id>.json` or legacy file if ID matches).
+  const legacyMatchesConversation =
+    Boolean(conversationId) && hookState?.conversationId === conversationId ? (hookState?.workspaces ?? []) : []
+  const exactCandidates = [...mcpProbe.paths, ...(conversationState?.workspaces ?? []), ...legacyMatchesConversation]
+  const conversationRepos = await resolveUniqueGitRepos(exactCandidates)
+
+  // All unique git roots across active/recent chat sessions for the Repo Picker's "Chat Sessions" accordion.
+  const allSessionCandidates = [
+    ...conversationRepos,
+    ...sessionStates.flatMap(s => s.workspaces),
+    ...(hookState?.workspaces ?? []),
+  ]
+  const sessionRepos = await resolveUniqueGitRepos(allSessionCandidates)
+
+  return { conversationRepos, sessionRepos, mcpProbe, conversationState, hookState }
+}
+
+interface ToolCallDiagnosticContext {
+  trigger: "open_review" | "review_state"
+  meta?: Record<string, unknown>
+  sessionId?: string
+  requestId?: string | number
+}
+
+async function buildInitPayload(
+  params: {
+    repoPath?: string
+    diffTarget?: DiffTarget
+    baseRef?: string
+    treeMode?: TreeMode
+    compactFolders?: boolean
+    respectGitignore?: boolean
+    filePath?: string
+  },
+  diagCtx?: ToolCallDiagnosticContext
+): Promise<ReviewInitResult> {
   const diffTarget: DiffTarget = params.diffTarget ?? "uncommitted"
   const compactFolders = params.compactFolders ?? true
   const respectGitignore = params.respectGitignore ?? true
-  const [recentReposInitial, openCaps, chatWorkspaces] = await Promise.all([
+  const conversationId = extractConversationId(diagCtx?.meta)
+  const [recentReposInitial, openCaps, detected] = await Promise.all([
     store.getRecentRepos(),
     detectHostOpenCapabilities(),
-    detectChatWorkspaceRepos(),
+    detectChatWorkspaceRepos(conversationId),
   ])
+  const chatWorkspaces = detected.sessionRepos
   let recentRepos = recentReposInitial
 
   const candidatePaths: string[] = []
   if (params.repoPath?.trim()) candidatePaths.push(params.repoPath.trim())
-  candidatePaths.push(...chatWorkspaces)
+  // Prefer the exact workspace registered for THIS conversation before falling back.
+  candidatePaths.push(...detected.conversationRepos)
   const savedActive = await store.getActiveRepo()
   if (savedActive) candidatePaths.push(savedActive)
+  candidatePaths.push(...chatWorkspaces)
   candidatePaths.push(process.cwd())
 
   let repo = null
   let detectError: string | undefined
+  let matchedCandidate: string | null = null
 
   for (const candidate of candidatePaths) {
     try {
       repo = await git.detectRepo(candidate)
+      matchedCandidate = candidate
       break
     } catch (err) {
       if (params.repoPath && candidate === params.repoPath.trim()) {
@@ -141,10 +218,11 @@ async function buildInitPayload(params: {
   }
 
   if (!repo) {
-    return {
+    const emptyPayload: ReviewInitResult = {
       repo: null,
       recentRepos,
       chatWorkspaces,
+      worktrees: [],
       diffTarget,
       baseRef: params.baseRef ?? "main",
       treeMode: params.treeMode ?? "all",
@@ -157,6 +235,22 @@ async function buildInitPayload(params: {
       comments: [],
       ...(detectError ? { error: detectError } : {}),
     }
+    debug.log("server", `tool.${diagCtx?.trigger ?? "init"}`, {
+      args: params,
+      conversationId,
+      meta: diagCtx?.meta,
+      sessionId: diagCtx?.sessionId,
+      requestId: diagCtx?.requestId,
+      mcpRoots: detected.mcpProbe,
+      conversationState: detected.conversationState,
+      hookState: detected.hookState,
+      savedActive,
+      cwd: process.cwd(),
+      candidatePaths,
+      chosenRepoRoot: null,
+      detectError,
+    })
+    return emptyPayload
   }
 
   recentRepos = await store.setActiveRepo(repo.repoRoot)
@@ -173,16 +267,18 @@ async function buildInitPayload(params: {
   // Default to All Files when there are zero changes so the user lands on a populated tree.
   const effectiveTreeMode: TreeMode = params.treeMode ?? (changedFiles.length > 0 ? "changed" : "all")
 
-  const [tree, comments, turnSnap] = await Promise.all([
+  const [tree, comments, turnSnap, worktrees] = await Promise.all([
     git.getFileTree(repo.repoRoot, effectiveTreeMode, changedFiles, compactFolders, respectGitignore),
     store.getComments(repo.repoRoot),
     readTurnSnapshot(dataDir, repo.repoRoot),
+    git.listWorktrees(repo.repoRoot),
   ])
 
-  return {
+  const payload: ReviewInitResult = {
     repo,
     recentRepos,
     chatWorkspaces,
+    worktrees,
     diffTarget,
     baseRef: effectiveBaseRef,
     treeMode: effectiveTreeMode,
@@ -197,6 +293,32 @@ async function buildInitPayload(params: {
     ...(params.filePath ? { initialFilePath: params.filePath } : {}),
     ...(diffError ? { error: diffError } : {}),
   }
+
+  if (debug.isEnabled()) {
+    debug.log("server", `tool.${diagCtx?.trigger ?? "init"}`, {
+      args: params,
+      conversationId,
+      meta: diagCtx?.meta,
+      sessionId: diagCtx?.sessionId,
+      requestId: diagCtx?.requestId,
+      mcpRoots: detected.mcpProbe,
+      conversationState: detected.conversationState,
+      hookState: detected.hookState,
+      savedActive,
+      cwd: process.cwd(),
+      candidatePaths,
+      matchedCandidate,
+      chosenRepoRoot: repo.repoRoot,
+      branch: repo.branch,
+      worktreeCount: worktrees.length,
+      treeMode: effectiveTreeMode,
+      changedCount: changedFiles.length,
+      payloadBytes: Buffer.byteLength(JSON.stringify(payload), "utf8"),
+      ...(diffError ? { diffError } : {}),
+    })
+  }
+
+  return payload
 }
 
 const server = new McpServer({
@@ -222,9 +344,22 @@ server.registerResource(
     mimeType: "text/html;profile=mcp-app",
     _meta: UI_RESOURCE_META,
   },
-  async () => {
+  async (uri, extra) => {
     const htmlPath = resolveUiHtmlPath()
-    const html = await fs.readFile(htmlPath, "utf8")
+    let html = await fs.readFile(htmlPath, "utf8")
+    const debugEnabled = debug.isEnabled()
+    if (debugEnabled && html.includes("<head>")) {
+      // Signal opt-in diagnostics to the iframe without adding inline scripts or changing CSP.
+      html = html.replace("<head>", '<head data-agy-debug="1">')
+    }
+    debug.log("server", "resource.read", {
+      uri: uri.href,
+      meta: DebugLogger.readMeta(extra),
+      sessionId: extra.sessionId,
+      requestId: extra.requestId,
+      htmlBytes: Buffer.byteLength(html, "utf8"),
+      debugEnabled,
+    })
     return {
       contents: [
         {
@@ -263,8 +398,13 @@ server.registerTool(
       },
     },
   },
-  async args => {
-    const payload = await buildInitPayload(args)
+  async (args, extra) => {
+    const payload = await buildInitPayload(args, {
+      trigger: "open_review",
+      meta: DebugLogger.readMeta(extra),
+      sessionId: extra.sessionId,
+      requestId: extra.requestId,
+    })
     const summary = payload.repo
       ? `Opened Code Explorer for ${payload.repo.name} (${payload.repo.branch}) — ${payload.changedFiles.length} changed file(s), ${payload.comments.length} pending comment(s).`
       : "Opened Code Explorer. Select a git repository in the panel to begin."
@@ -293,8 +433,13 @@ server.registerTool(
     },
     _meta: APP_ONLY_META,
   },
-  async args => {
-    const payload = await buildInitPayload(args)
+  async (args, extra) => {
+    const payload = await buildInitPayload(args, {
+      trigger: "review_state",
+      meta: DebugLogger.readMeta(extra),
+      sessionId: extra.sessionId,
+      requestId: extra.requestId,
+    })
     return {
       content: [{ type: "text", text: "ok" }],
       structuredContent: payload as unknown as Record<string, unknown>,
@@ -666,9 +811,108 @@ server.registerTool(
   }
 )
 
+server.registerTool(
+  "review_picker_context",
+  {
+    title: "Refresh Repository Picker Context",
+    description:
+      "App-only tool to fetch fresh recent repos, active chat session folders, and worktrees for the picker.",
+    inputSchema: {
+      repoRoot: z.string().optional(),
+    },
+    _meta: APP_ONLY_META,
+  },
+  async ({ repoRoot }, extra) => {
+    const conversationId = extractConversationId(DebugLogger.readMeta(extra))
+    const [recentRepos, detected, worktrees] = await Promise.all([
+      store.getRecentRepos(),
+      detectChatWorkspaceRepos(conversationId),
+      repoRoot ? git.listWorktrees(repoRoot) : Promise.resolve<GitWorktreeInfo[]>([]),
+    ])
+    return {
+      content: [{ type: "text", text: "ok" }],
+      structuredContent: {
+        recentRepos,
+        chatWorkspaces: detected.sessionRepos,
+        worktrees,
+      },
+    }
+  }
+)
+
+server.registerTool(
+  "review_debug_log",
+  {
+    title: "Append Diagnostic Event",
+    description:
+      "App-only tool to record UI lifecycle events into debug.log when AGY_CODE_EXPLORER_DEBUG=1 or debug.enabled is active.",
+    inputSchema: {
+      event: z.string().max(120),
+      data: z.record(z.string(), z.unknown()).optional(),
+    },
+    _meta: APP_ONLY_META,
+  },
+  async ({ event, data }, extra) => {
+    if (debug.isEnabled()) {
+      const rpcMeta = DebugLogger.readMeta(extra)
+      await debug.write("ui", event, {
+        ...(data ?? {}),
+        ...(rpcMeta ? { rpcMeta } : {}),
+        ...(extra.sessionId ? { sessionId: extra.sessionId } : {}),
+      })
+    }
+    return {
+      content: [{ type: "text", text: "ok" }],
+      structuredContent: { ok: true, enabled: debug.isEnabled() },
+    }
+  }
+)
+
+server.server.oninitialized = () => {
+  if (!debug.isEnabled()) return
+  void probeMcpRoots().then(rootsProbe => {
+    debug.log("server", "server.initialized", {
+      clientVersion: server.server.getClientVersion(),
+      clientCapabilities: server.server.getClientCapabilities(),
+      rootsProbe,
+    })
+  })
+}
+
+server.server.setNotificationHandler(RootsListChangedNotificationSchema, async notification => {
+  if (!debug.isEnabled()) return
+  const rootsProbe = await probeMcpRoots()
+  debug.log("server", "roots.list_changed", {
+    meta: DebugLogger.readMeta(notification.params),
+    rootsProbe,
+  })
+})
+
 async function main() {
+  debug.log("server", "server.start", {
+    cwd: process.cwd(),
+    dataDir,
+    argv: process.argv.slice(2),
+    env: DebugLogger.collectSafeEnv(),
+  })
+
   const transport = new StdioServerTransport()
   await server.connect(transport)
+
+  // Observe raw incoming MCP JSON-RPC frames when diagnostics are active so host _meta fields
+  // or vendor notifications stripped by SDK schemas remain visible in debug.log.
+  const originalOnMessage = transport.onmessage
+  if (originalOnMessage) {
+    transport.onmessage = message => {
+      if (debug.isEnabled()) {
+        const summary = DebugLogger.summarizeRpcMessage(message)
+        if (summary) {
+          debug.log("server", "rpc.incoming", summary)
+        }
+      }
+      originalOnMessage(message)
+    }
+  }
 }
 
 main().catch(err => {

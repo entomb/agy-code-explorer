@@ -14,6 +14,7 @@ import type {
   FileTreeFileNode,
   FileTreeNode,
   FileViewData,
+  GitWorktreeInfo,
   RepoInfo,
   SplitRow,
   TreeMode,
@@ -87,6 +88,15 @@ export class GitService {
       .slice(0, 60)
 
     return { repoRoot, name, branch, defaultBase, upstream, branches }
+  }
+
+  /** Lists all non-bare git worktrees attached to the repository containing `repoRoot`. */
+  async listWorktrees(repoRoot: string): Promise<GitWorktreeInfo[]> {
+    const out = await this.tryGit(repoRoot, ["worktree", "list", "--porcelain"])
+    if (!out) return []
+    const currentResolved = path.resolve(repoRoot)
+    const entries = parseWorktreeListPorcelain(out, currentResolved)
+    return entries.filter(entry => !entry.isBare)
   }
 
   private async detectDefaultBase(repoRoot: string): Promise<string> {
@@ -973,4 +983,55 @@ function computeInlineWordHighlights(
   }
 
   return { oldHighlights, newHighlights }
+}
+
+/**
+ * Parses `git worktree list --porcelain` stanzas into structured worktree entries.
+ * The first stanza emitted by git is always the main worktree.
+ */
+export function parseWorktreeListPorcelain(raw: string, currentRepoRoot?: string): GitWorktreeInfo[] {
+  const blocks = raw
+    .split(/\r?\n\r?\n/)
+    .map(b => b.trim())
+    .filter(b => b.length > 0)
+
+  const normalizedCurrent = currentRepoRoot ? path.resolve(currentRepoRoot) : null
+  const results: GitWorktreeInfo[] = []
+
+  blocks.forEach((block, index) => {
+    let wtPath = ""
+    let head = ""
+    let branch: string | null = null
+    let isBare = false
+    let isDetached = false
+
+    for (const line of block.split(/\r?\n/)) {
+      if (line.startsWith("worktree ")) {
+        wtPath = line.slice("worktree ".length).trim()
+      } else if (line.startsWith("HEAD ")) {
+        head = line.slice("HEAD ".length).trim()
+      } else if (line.startsWith("branch ")) {
+        const ref = line.slice("branch ".length).trim()
+        branch = ref.startsWith("refs/heads/") ? ref.slice("refs/heads/".length) : ref
+      } else if (line === "bare") {
+        isBare = true
+      } else if (line === "detached") {
+        isDetached = true
+      }
+    }
+
+    if (!wtPath) return
+    const resolvedPath = path.resolve(wtPath)
+    results.push({
+      path: resolvedPath,
+      branch,
+      head,
+      isMain: index === 0,
+      isCurrent: normalizedCurrent !== null && resolvedPath === normalizedCurrent,
+      ...(isBare ? { isBare: true } : {}),
+      ...(isDetached ? { isDetached: true } : {}),
+    })
+  })
+
+  return results
 }
